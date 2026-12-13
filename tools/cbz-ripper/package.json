@@ -1,0 +1,13 @@
+{
+  "name": "cbz-ripper",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local web tool: turn public manga series/chapter links into CBZ files for the reader app.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=22.2"
+  }
+}

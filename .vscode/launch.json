@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Reader: Windows desktop (ripper downloads)",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "app",
+      "program": "lib/main.dart",
+      "deviceId": "windows",
+      "toolArgs": ["--dart-define=LIBRARY_DIR=${workspaceFolder}/tools/cbz-ripper/downloads"]
+    },
+    {
+      "name": "Reader: Android device / emulator",
+      "type": "dart",
+      "request": "launch",
+      "cwd": "app",
+      "program": "lib/main.dart"
+    }
+  ]
+}

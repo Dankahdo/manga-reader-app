@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CBZ Ripper</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1c1f25; --line: #2c313a; --text: #e6e8eb; --muted: #8b93a1;
+    --accent: #e0644f; --accent-2: #f0846f; --ok: #5cb98a; --err: #e06c6c;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 32px 20px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 18px; margin-bottom: 16px; }
+  label.lbl { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  textarea, input[type=text] {
+    width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 9px 11px; font: inherit;
+  }
+  textarea { min-height: 76px; resize: vertical; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+  textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: -1px; border-color: transparent; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 200px; }
+  button {
+    background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 9px 16px;
+    font: inherit; font-weight: 600; cursor: pointer;
+  }
+  button:hover { background: var(--accent-2); }
+  button:disabled { opacity: .5; cursor: default; }
+  button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); font-weight: 500; padding: 6px 11px; }
+  button.ghost:hover { border-color: var(--muted); }
+  .hidden { display: none !important; }
+  .note { background: #2a2418; border: 1px solid #4d3f22; color: #e8cf98; padding: 9px 12px; border-radius: 6px; margin: 12px 0 0; font-size: 14px; }
+  .error { background: #2c1b1b; border-color: #5a2a2a; color: #f0a8a8; }
+  .chapters { max-height: 380px; overflow: auto; border: 1px solid var(--line); border-radius: 6px; margin: 12px 0; }
+  .chapters label { display: flex; gap: 10px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
+  .chapters label:last-child { border-bottom: 0; }
+  .chapters label:hover { background: #22262d; }
+  .chapters .meta { margin-left: auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .chapters .dup { color: var(--muted); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .opts { display: flex; gap: 18px; flex-wrap: wrap; margin: 4px 0 14px; font-size: 14px; }
+  .opts label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+  input[type=checkbox], input[type=radio] { accent-color: var(--accent); }
+  .bar { height: 8px; background: var(--bg); border-radius: 4px; overflow: hidden; margin: 10px 0; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .2s; }
+  pre.log { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 10px; max-height: 260px; overflow: auto; font-size: 12.5px; margin: 10px 0 0; white-space: pre-wrap; }
+  ul.files { list-style: none; padding: 0; margin: 12px 0 0; }
+  ul.files li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+  ul.files a { color: var(--accent-2); text-decoration: none; word-break: break-all; }
+  ul.files a:hover { text-decoration: underline; }
+  .link { background: none; border: 0; color: var(--accent-2); padding: 0; font-weight: 500; cursor: pointer; text-decoration: underline; }
+  .link:hover { background: none; }
+  .failures { background: #2c1b1b; border: 1px solid #5a2a2a; border-radius: 6px; padding: 10px 12px; margin: 12px 0 0; }
+  .failures .row { margin-bottom: 6px; }
+  .failures strong { color: #f0a8a8; font-size: 14px; }
+  .failures ul { list-style: none; padding: 0; margin: 0; max-height: 180px; overflow: auto; }
+  .failures li { display: flex; gap: 10px; padding: 3px 0; font-size: 13.5px; border-top: 1px solid #3d2626; }
+  .failures li:first-child { border-top: 0; }
+  #incomplete ul { list-style: none; padding: 0; margin: 4px 0 0; max-height: 140px; overflow: auto; }
+  #incomplete li { display: flex; gap: 10px; font-size: 13.5px; }
+  #incomplete .why { margin-left: auto; font-size: 12px; opacity: .8; }
+  .failures .why { margin-left: auto; color: #c48b8b; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 55%; }
+</style>
+</head>
+<body>
+<main>
+  <h1>CBZ Ripper</h1>
+  <p class="sub">Paste a public series or chapter link. Pick chapters. Get CBZ files for the reader.</p>
+
+  <section>
+    <label class="lbl" for="urls">Series link, chapter link, or several chapter links (one per line)</label>
+    <textarea id="urls" placeholder="https://mangadex.org/title/…"></textarea>
+    <div class="row" style="margin-top:10px">
+      <label class="muted" for="lang">Language (MangaDex, mangadot)</label>
+      <input id="lang" type="text" value="en" list="langs" style="width:90px">
+      <datalist id="langs"></datalist>
+      <span class="grow"></span>
+      <button id="inspectBtn">Find chapters</button>
+    </div>
+    <div id="inspectMsg" class="note hidden"></div>
+  </section>
+
+  <section id="pick" class="hidden">
+    <label class="lbl" for="series">Series name (used for folder and file names)</label>
+    <input id="series" type="text">
+    <div id="pickNote" class="note hidden"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="ghost" id="allBtn">Select all</button>
+      <button class="ghost" id="noneBtn">Select none</button>
+      <span class="muted" id="count"></span>
+      <span class="grow"></span>
+      <button class="link hidden" id="altBtn"></button>
+    </div>
+    <div class="chapters" id="chapters"></div>
+    <p class="muted" style="margin:-4px 0 12px">Tip: shift-click to select a range.</p>
+    <div class="opts">
+      <label><input type="radio" name="mode" value="per-chapter" checked> One CBZ per chapter</label>
+      <label><input type="radio" name="mode" value="single"> One CBZ for everything selected</label>
+      <label><input type="checkbox" id="rtl" checked> Right-to-left (manga)</label>
+    </div>
+    <button id="downloadBtn">Download</button>
+  </section>
+
+  <section id="progress" class="hidden">
+    <div class="row">
+      <strong id="status" class="grow">Starting…</strong>
+      <button class="ghost" id="cancelBtn">Cancel</button>
+    </div>
+    <div class="bar"><div id="barFill"></div></div>
+    <div class="muted" id="pageStatus"></div>
+    <div class="failures hidden" id="failures">
+      <div class="row">
+        <strong class="grow" id="failTitle"></strong>
+        <button class="ghost" id="selectFailedBtn">Select failed chapters</button>
+      </div>
+      <ul id="failList"></ul>
+    </div>
+    <div class="note hidden" id="incomplete">
+      <strong id="incTitle"></strong>
+      <ul id="incList"></ul>
+    </div>
+    <ul class="files" id="files"></ul>
+    <pre class="log" id="log"></pre>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let state = { chapters: [], alt: [], showingAlt: false, guess: null, lastClicked: null, jobId: null };
+
+function showMsg(el, text, isError) {
+  el.textContent = text;
+  el.classList.toggle('hidden', !text);
+  el.classList.toggle('error', !!isError);
+}
+
+async function post(url, body) {
+  const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const json = await res.json();
+  if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+  return json;
+}
+
+async function inspect() {
+  const btn = $('inspectBtn');
+  btn.disabled = true; btn.textContent = 'Looking…';
+  showMsg($('inspectMsg'), '');
+  try {
+    const r = await post('/api/inspect', { urls: $('urls').value, lang: $('lang').value.trim() || 'en' });
+    // One series link: remember it so the reader app can check this series for new chapters later.
+    const links = $('urls').value.trim().split(/s+/).filter(Boolean);
+    state.source = links.length === 1 && r.guess !== 'chapter' ? { url: links[0], lang: $('lang').value.trim() || 'en' } : null;
+    state.chapters = r.chapters.map((c) => ({ ...c, checked: !c.dup }));
+    state.alt = (r.altChapters || []).map((c) => ({ ...c, checked: true }));
+    state.showingAlt = false;
+    state.guess = r.guess;
+    $('series').value = r.title || '';
+    $('langs').innerHTML = (r.languages || []).map((l) => `<option value="${l}">`).join('');
+    showMsg($('pickNote'), r.note || '');
+    $('pick').classList.remove('hidden');
+    render();
+  } catch (e) {
+    showMsg($('inspectMsg'), e.message, true);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Find chapters';
+  }
+}
+
+function render() {
+  const list = state.showingAlt ? state.alt : state.chapters;
+  const box = $('chapters');
+  box.innerHTML = '';
+  list.forEach((c, i) => {
+    const row = document.createElement('label');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = c.checked;
+    cb.addEventListener('click', (ev) => {
+      if (ev.shiftKey && state.lastClicked !== null) {
+        const [a, b] = [Math.min(state.lastClicked, i), Math.max(state.lastClicked, i)];
+        for (let k = a; k <= b; k++) list[k].checked = cb.checked;
+        render();
+      } else c.checked = cb.checked;
+      state.lastClicked = i;
+      updateCount();
+    });
+    const name = document.createElement('span');
+    name.textContent = c.title;
+    if (c.dup) name.className = 'dup';
+    const meta = document.createElement('span');
+    meta.className = 'meta';
+    meta.textContent = c.pages ? `${c.pages} pages` : (c.source === 'generic' ? new URL(c.url).pathname.slice(0, 50) : '');
+    row.append(cb, name, meta);
+    box.append(row);
+  });
+  const alt = $('altBtn');
+  const altList = state.showingAlt ? state.chapters : state.alt;
+  const isChapterView = state.showingAlt ? state.guess !== 'chapter' : state.guess === 'chapter';
+  if (altList.length) {
+    alt.textContent = isChapterView
+      ? `Use the ${altList.length} chapter link${altList.length > 1 ? 's' : ''} found on this page instead`
+      : 'Treat this page as a single chapter instead';
+    alt.classList.remove('hidden');
+  } else alt.classList.add('hidden');
+  updateCount();
+}
+
+function updateCount() {
+  const list = state.showingAlt ? state.alt : state.chapters;
+  $('count').textContent = `${list.filter((c) => c.checked).length} of ${list.length} selected`;
+}
+
+function setAll(v) {
+  (state.showingAlt ? state.alt : state.chapters).forEach((c) => (c.checked = v));
+  render();
+}
+
+async function download() {
+  const list = (state.showingAlt ? state.alt : state.chapters).filter((c) => c.checked);
+  if (!list.length) return showMsg($('pickNote'), 'Select at least one chapter.', true);
+  const mode = document.querySelector('input[name=mode]:checked').value;
+  $('downloadBtn').disabled = true;
+  try {
+    const { jobId } = await post('/api/download', {
+      seriesTitle: $('series').value.trim() || 'Untitled',
+      chapters: list.map(({ checked, ...c }) => c),
+      mode,
+      rtl: $('rtl').checked,
+      source: state.source || undefined,
+    });
+    // Remember exactly what was sent: failures come back as indexes into it.
+    state.lastRun = { list, alt: state.showingAlt, mode, failed: [] };
+    watch(jobId, list.length);
+  } catch (e) {
+    showMsg($('pickNote'), e.message, true);
+    $('downloadBtn').disabled = false;
+  }
+}
+
+function fmtSize(n) {
+  return n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`;
+}
+
+function watch(jobId, total) {
+  state.jobId = jobId;
+  $('progress').classList.remove('hidden');
+  $('files').innerHTML = '';
+  $('failures').classList.add('hidden');
+  $('incomplete').classList.add('hidden');
+  $('log').textContent = '';
+  $('cancelBtn').disabled = false;
+  $('progress').scrollIntoView({ behavior: 'smooth' });
+  let chapterIndex = 0;
+  const log = (m) => { $('log').textContent += m + '\n'; $('log').scrollTop = 1e9; };
+  const setBar = (frac) => ($('barFill').style.width = `${Math.min(100, frac * 100)}%`);
+  const es = new EventSource(`/api/jobs/${jobId}/events`);
+  es.onmessage = (msg) => {
+    const e = JSON.parse(msg.data);
+    if (e.type === 'chapter') {
+      chapterIndex = e.index;
+      $('status').textContent = `Chapter ${e.index + 1} of ${e.total}: ${e.title}`;
+      $('pageStatus').textContent = '';
+      setBar(e.index / e.total);
+    } else if (e.type === 'pages') {
+      $('pageStatus').textContent = `Page ${e.done} of ${e.of}`;
+      setBar((chapterIndex + e.done / e.of) / total);
+    } else if (e.type === 'log') {
+      log(e.msg);
+    } else if (e.type === 'file') {
+      const li = document.createElement('li');
+      const a = document.createElement('a');
+      a.href = '/files/' + e.path.split('/').map(encodeURIComponent).join('/');
+      a.textContent = e.name;
+      const size = document.createElement('span');
+      size.className = 'muted';
+      size.textContent = fmtSize(e.size);
+      li.append(a, size);
+      $('files').append(li);
+    } else if (e.type === 'done' || e.type === 'error') {
+      es.close();
+      setBar(1);
+      $('pageStatus').textContent = '';
+      $('cancelBtn').disabled = true;
+      $('downloadBtn').disabled = false;
+      if (e.type === 'done') {
+        const inc = e.incomplete || [];
+        $('status').textContent = (e.failed.length
+          ? `Finished: ${e.ok} ok, ${e.failed.length} failed`
+          : `Finished: ${e.ok} chapter${e.ok === 1 ? '' : 's'}`)
+          + (inc.length ? ` (${inc.length} with missing pages)` : '');
+        log(`Saved to ${e.folder}`);
+        showFailures(e.failed);
+        showIncomplete(inc);
+      } else {
+        $('status').textContent = e.msg;
+      }
+    }
+  };
+  es.onerror = () => { if (es.readyState === EventSource.CLOSED) $('downloadBtn').disabled = false; };
+}
+
+function showFailures(failed) {
+  if (state.lastRun) state.lastRun.failed = failed;
+  $('failures').classList.toggle('hidden', !failed.length);
+  if (!failed.length) return;
+  $('failTitle').textContent = `${failed.length} chapter${failed.length === 1 ? '' : 's'} failed`;
+  const ul = $('failList');
+  ul.innerHTML = '';
+  for (const f of failed) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = f.title;
+    const why = document.createElement('span');
+    why.className = 'why';
+    why.textContent = f.reason || '';
+    why.title = f.reason || '';
+    li.append(name, why);
+    ul.append(li);
+  }
+}
+
+function showIncomplete(list) {
+  $('incomplete').classList.toggle('hidden', !list.length);
+  if (!list.length) return;
+  $('incTitle').textContent = `${list.length} chapter${list.length === 1 ? ' was' : 's were'} saved with pages missing on the website`;
+  const ul = $('incList');
+  ul.innerHTML = '';
+  for (const f of list) {
+    const li = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = f.title;
+    const why = document.createElement('span');
+    why.className = 'why';
+    why.textContent = f.reason;
+    li.append(name, why);
+    ul.append(li);
+  }
+}
+
+// Tick exactly the chapters that failed in the last run, so "Download" retries them.
+function selectFailed() {
+  const run = state.lastRun;
+  if (!run || !run.failed.length) return;
+  if (state.showingAlt !== run.alt) { state.showingAlt = run.alt; }
+  const list = state.showingAlt ? state.alt : state.chapters;
+  if (!list.includes(run.list[0])) {
+    return showMsg($('pickNote'), 'The chapter list was reloaded since that download, so the failed chapters can\'t be matched. Select them by hand.', true);
+  }
+  list.forEach((c) => (c.checked = false));
+  for (const f of run.failed) {
+    const c = run.list[f.index];
+    if (c) c.checked = true;
+  }
+  state.lastClicked = null;
+  render();
+  showMsg($('pickNote'), run.mode === 'single'
+    ? `Selected the ${run.failed.length} failed chapter(s). Careful: "One CBZ for everything selected" would replace the file you just made with only these. Pick "One CBZ per chapter" to fetch them separately, or select everything again to rebuild the whole file.`
+    : `Selected the ${run.failed.length} failed chapter(s). Press Download to retry them; chapters already saved are skipped.`);
+  $('pick').scrollIntoView({ behavior: 'smooth' });
+}
+
+$('selectFailedBtn').addEventListener('click', selectFailed);
+$('inspectBtn').addEventListener('click', inspect);
+$('urls').addEventListener('keydown', (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) inspect(); });
+$('allBtn').addEventListener('click', () => setAll(true));
+$('noneBtn').addEventListener('click', () => setAll(false));
+$('altBtn').addEventListener('click', () => { state.showingAlt = !state.showingAlt; state.lastClicked = null; render(); });
+$('downloadBtn').addEventListener('click', download);
+$('cancelBtn').addEventListener('click', () => state.jobId && post(`/api/jobs/${state.jobId}/cancel`, {}));
+</script>
+</body>
+</html>

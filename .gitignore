@@ -1,0 +1,61 @@
+# Rules for the whole repo. app/, app/android/, app/windows/ and
+# tools/cbz-ripper/ also have their own .gitignore for what their tools generate.
+
+# Manga, wherever it ends up (the downloads folder alone is tens of GB)
+/tools/cbz-ripper/downloads/
+*.cbz
+*.cbr
+*.cb7
+*.part
+
+# Reading progress exported by the app
+manga-reader-backup*.json
+
+# Signing keys and secrets: never commit these
+*.jks
+*.keystore
+*.p12
+*.pem
+key.properties
+.env
+.env.*
+!.env.example
+
+# Built apps
+*.apk
+*.aab
+*.apks
+*.msix
+
+# Node (cbz-ripper has no dependencies today)
+node_modules/
+npm-debug.log*
+
+# Logs, crash dumps and temp files
+*.log
+*.tmp
+*.bak
+*.orig
+*.stackdump
+hs_err_pid*
+
+# Claude Code: personal settings and working copies (CLAUDE.md and shared settings are kept)
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
+
+# Editors. .vscode is shared, only for these two files
+.idea/
+*.iml
+*.swp
+*~
+.vscode/*
+!.vscode/launch.json
+!.vscode/settings.json
+
+# Operating systems
+.DS_Store
+Thumbs.db
+ehthumbs.db
+[Dd]esktop.ini
+$RECYCLE.BIN/

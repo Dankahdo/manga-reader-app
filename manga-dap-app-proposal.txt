@@ -1,0 +1,42 @@
+Project: Manga Reader App for Hiby M500 DAP
+============================================
+
+CONCEPT
+-------
+A local manga reader Android app tailored for the Hiby M500 DAP/android, with physical
+button support for page turning while music continues playing in the background.
+
+PHYSICAL BUTTON MAPPING
+-----------------------
+Previous button  -> KEYCODE_MEDIA_PREVIOUS -> previous page
+Play/Pause       -> KEYCODE_MEDIA_PLAY_PAUSE -> toggle zoom or menu
+Next button      -> KEYCODE_MEDIA_NEXT -> next page
+
+BUTTON TOGGLE MECHANISM
+------------------------
+- Use Android MediaSession to claim/release media key routing
+- Activate MediaSession when app is focused / toggle is ON -> keys turn pages
+- Deactivate MediaSession when app is backgrounded or closed -> keys return to Hiby player
+- Music playback is completely unaffected throughout
+
+TECH STACK
+----------
+- Framework: Flutter (Dart) -- best VS Code support, smooth image rendering
+- Physical button interception: Kotlin platform channel (one file)
+- CBZ/CBR support: Dart zip library
+- Dev environment: VS Code + Flutter extension (no Android Studio required)
+  Note: Android SDK toolchain still required
+
+CORE FEATURES
+-------------
+- CBZ/CBR archive reading
+- Image pan/zoom
+- Left-to-right / right-to-left page order toggle
+- Local library browser
+- Physical button toggle (manga mode vs music mode)
+
+RISKS / THINGS TO TEST EARLY
+-----------------------------
+- Confirm M500 passes media keys to foreground apps (some DAP OSes intercept them)
+- Verify MediaSession deactivation correctly hands back to Hiby player
+- If handback fails, may need MediaSessionManager broadcast to nudge music app
