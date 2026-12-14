@@ -9,6 +9,8 @@ cd tools/cbz-ripper
 node server.js
 ```
 
+On Windows you can double-click `start.cmd` instead, which also opens the page in your browser.
+
 Open http://localhost:4317. You need Node 22.2 or newer. There are no dependencies to install.
 
 - `PORT=5000 node server.js` changes the port.
