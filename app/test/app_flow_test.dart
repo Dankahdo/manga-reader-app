@@ -8,6 +8,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:manga_reader/library/store.dart';
 import 'package:manga_reader/main.dart';
+import 'package:manga_reader/widgets/bookshelf.dart';
+import 'package:manga_reader/widgets/pulled_book.dart';
 import 'package:manga_reader/widgets/seaside.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -762,6 +764,87 @@ void main() {
     // Sun Tale (1 new) comes first, ahead of Ash Road in the same row.
     expect(y('Sun Tale'), y('Ash Road'));
     expect(x('Sun Tale'), lessThan(x('Ash Road')));
+  });
+
+  Finder spine(String title) =>
+      find.descendant(of: find.byType(Bookshelf), matching: find.widgetWithText(BookSpine, title));
+  // The spine is drawn under its tap area, so taps go by position.
+  Future<void> tapSpine(WidgetTester tester, String title) => tester.tapAt(tester.getCenter(spine(title)));
+  bool onShelf(WidgetTester tester, String title) =>
+      tester.widget<Visibility>(find.ancestor(of: spine(title), matching: find.byType(Visibility)).first).visible;
+
+  testWidgets('bookshelf: pull a book out, put it back, open it and come back', (tester) async {
+    final store = await phone(tester);
+    await tester.pumpWidget(MangaReaderApp(store: store));
+    await settle(tester);
+    await tester.tap(find.byTooltip('Show bookshelf'));
+    await settle(tester);
+    expect(store.libraryShelf, isTrue);
+    expect(find.byType(SliverGrid), findsNothing);
+
+    final place = tester.getRect(spine('Moon Story'));
+
+    // Pulled out: its place is empty, the others stay. It starts exactly there.
+    await tapSpine(tester, 'Moon Story');
+    await tester.pump();
+    await tester.pump();
+    final pulled = find.descendant(of: find.byType(Book), matching: find.byType(BookSpine));
+    expect(tester.getRect(pulled), rectMoreOrLessEquals(place, epsilon: 0.5));
+    await settle(tester);
+    expect(onShelf(tester, 'Moon Story'), isFalse);
+    expect(tester.getRect(spine('Sun Tale')).bottom, place.bottom);
+    expect(find.text('2 chapters'), findsOneWidget);
+    expect(find.text('Continue'), findsNothing); // nothing read yet
+
+    // Tapping beside it puts it back.
+    await tester.tapAt(const Offset(10, 700));
+    await settle(tester);
+    expect(find.byType(Book), findsNothing);
+    expect(onShelf(tester, 'Moon Story'), isTrue);
+
+    // Tapping the cover opens the series; back from there it goes home by itself.
+    await tapSpine(tester, 'Moon Story');
+    await settle(tester);
+    await tester.tapAt(tester.getCenter(find.byType(Book)));
+    await settle(tester);
+    expect(find.text('Ch. 1 - Arrival'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+    expect(find.byType(Book), findsNothing);
+    expect(onShelf(tester, 'Moon Story'), isTrue);
+
+    // The choice is remembered, and covers are one tap away.
+    expect((await AppStore.load()).libraryShelf, isTrue);
+    await tester.tap(find.byTooltip('Show covers'));
+    await settle(tester);
+    expect(find.byType(SliverGrid), findsOneWidget);
+  });
+
+  testWidgets('bookshelf: continue reading from a pulled-out book, shelf in a new order after', (tester) async {
+    final store = await phone(tester);
+    await store.setLibraryShelf(true);
+    await store.setLibrarySort(LibrarySort.recent);
+    final moon = p.join(root.path, 'Moon Story'), sun = p.join(root.path, 'Sun Tale');
+    await store.setLastChapter(moon, p.join(moon, 'Moon Story - c0002.cbz'));
+    await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 5)));
+    await store.setLastChapter(sun, p.join(sun, 'Sun Tale - c0001.cbz'));
+    await tester.pumpWidget(MangaReaderApp(store: store));
+    await settle(tester);
+
+    expect(tester.getRect(spine('Moon Story')).left, greaterThan(tester.getRect(spine('Sun Tale')).left));
+    await tapSpine(tester, 'Moon Story');
+    await settle(tester);
+    await tester.tap(find.text('Continue'));
+    await settle(tester);
+    expect(find.byType(PageView), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    await tester.pageBack();
+    await settle(tester);
+    expect(find.byType(Book), findsNothing);
+    expect(onShelf(tester, 'Moon Story'), isTrue);
+    expect(tester.getRect(spine('Moon Story')).left, lessThan(tester.getRect(spine('Sun Tale')).left));
   });
 
   testWidgets('reader: double-tap the middle to zoom, single taps still turn pages', (tester) async {

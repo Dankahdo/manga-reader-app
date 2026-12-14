@@ -10,7 +10,7 @@ manga reader app/
 │   │   ├── theme.dart        day/dusk colours, title font, reader control colours
 │   │   ├── library/          data + I/O, no widgets (except Arc colours)
 │   │   ├── screens/          UI, one file per screen/dialog
-│   │   ├── widgets/          shared UI pieces (ScrollToTop, Coast header, Seaside backdrop)
+│   │   ├── widgets/          shared UI pieces (covers, bookshelf, ScrollToTop, Coast header, Seaside backdrop)
 │   │   └── util/             isolate helper, natural sort
 │   ├── test/                 unit + widget tests (flutter test)
 │   ├── android/              Gradle/Kotlin shell (MainActivity is empty)
@@ -77,7 +77,7 @@ All state is flat keys in SharedPreferences (Windows: `%APPDATA%\dev.mangareader
 | `seen:<seriesPath>` | chapter count when last opened → "new chapters" badge |
 | `mode:`, `fit:`, `spread:` + seriesPath | per-series reader options |
 | `bookmarks:`, `arcs:` + seriesPath | bookmarks (string list), arcs (JSON) |
-| global: `readingMode`, `chaptersNewestFirst`, `chapterGrid`, `showArcs`, `keepScreenOn`, `doubleTapZoom`, `libraryFilter`, `librarySort`, `appearance` (system/day/dusk) | settings |
+| global: `readingMode`, `chaptersNewestFirst`, `chapterGrid`, `showArcs`, `keepScreenOn`, `doubleTapZoom`, `libraryFilter`, `librarySort`, `libraryShelf` (bookshelf instead of cover grid), `appearance` (system/day/dusk) | settings |
 | device-only (`_deviceKeys`, excluded from backups): `libraryPath`, `autoBackupDir`, `lastAutoBackup`, `ripperUrl` | |
 
 **Adding a new path-keyed pref:** add its prefix to `_pathKeyPrefixes` in [backup.dart](app/lib/library/backup.dart) (and to `_mapValue` if the *value* holds paths), or backups won't move between devices.
@@ -92,20 +92,24 @@ All state is flat keys in SharedPreferences (Windows: `%APPDATA%\dev.mangareader
 - **Library scan**: `scanLibrary` → `scanLibrarySync` in a background isolate. Natural sort everywhere (`compareNatural`).
 - **Chapter lists**: `loadChapters(paths, cacheKey: series.path)` reads central directories in up to 4 isolates (`_readParallel`). Results are cached as JSON in `<appSupport>/chapters/<fnv1a(seriesPath)>.json`, validated per file by `mtime:size`. Bump `_cacheVersion` when `CbzInfo`/`PageEntry` JSON or `readCbzChapters` output changes. `chapterCacheDir` is null in tests (no cache).
 - **Pages**: `loadPage` reads the local header at `PageEntry.offset` directly for stored/deflate entries, inflates in an isolate; falls back to `readCbzEntry` (full archive parse) otherwise. `loadPageSizes` reads image headers (JPEG/PNG/GIF/WebP) for spread layout. ReaderScreen memoizes page bytes in `_pages`; in the paged modes `_decodeAhead` also decodes the neighbouring pages (and the next chapter's first) into Flutter's image cache, so a page turn never shows black. It must request the same `ImageProvider` as the page widgets (`_fittedImage`/`_widthImage`).
-- **Covers**: `loadFirstPage`, cached per session in `CoverCache` (library_screen.dart).
+- **Covers**: `loadFirstPage`, cached per session in `CoverCache` ([cover.dart](app/lib/widgets/cover.dart)), which also works out each cover's main hue for the bookshelf.
 - **`runInBackground`** ([background.dart](app/lib/util/background.dart)): `Isolate.run`, but in debug mode falls back to the main isolate if the isolate doesn't start within 1 s (VS Code debugger leaves isolates spawned during attach paused). Always use it instead of `Isolate.run`.
 
 ## Screens
 
 | Screen | File | Role |
 |---|---|---|
-| LibraryScreen | [library_screen.dart](app/lib/screens/library_screen.dart) | Grid of series + covers, search, filter/sort, "continue reading" row, new-chapter badges, folder picker, backup/restore/auto-backup menu, storage permission prompt. |
+| LibraryScreen | [library_screen.dart](app/lib/screens/library_screen.dart) | Grid of series + covers or a bookshelf (button in the search bar), search, filter/sort, "continue reading" row, new-chapter badges, folder picker, backup/restore/auto-backup menu, storage permission prompt. |
 | SeriesScreen | [series_screen.dart](app/lib/screens/series_screen.dart) | Chapter list or grid, read state, bookmarks, arcs highlighting, mark read/unread (single, up-to, from), go-to-chapter, Continue. Fixed row heights so it opens scrolled to the current chapter. |
 | ReaderScreen | [reader_screen.dart](app/lib/screens/reader_screen.dart) | RTL / LTR paged (`_ZoomablePage`, `_FitWidthPage`, two-page spreads via `spreadLayout`, shown when `fitsSpread`: landscape or an unfolded foldable) and vertical webtoon (`_VerticalPage`, pull-to-next-chapter). Flows across chapter boundaries by tap, key or swipe. Saves progress, wakelock, immersive mode, F11 fullscreen on desktop. |
 | ArcsScreen | [arcs_screen.dart](app/lib/screens/arcs_screen.dart) | Create/edit/delete arcs; paste-import via `parseArcText` / `resolveArcLine`. |
 | New chapters dialog | [new_chapters_dialog.dart](app/lib/screens/new_chapters_dialog.dart) | Reads/asks for `SeriesSource`, calls cbz-ripper `inspect`, diffs by chapter number (`newRemoteChapters`), downloads with SSE progress, then the series is re-scanned (`rescanSeries`). |
 
-The Library grid and the Series chapter list are wrapped in `ScrollToTop` ([scroll_to_top.dart](app/lib/widgets/scroll_to_top.dart)). It shows a small "Back to top" button once the view is scrolled down more than one screen. On the Series screen the button sits above the Continue button.
+The Library view and the Series chapter list are wrapped in `ScrollToTop` ([scroll_to_top.dart](app/lib/widgets/scroll_to_top.dart)). It shows a small "Back to top" button once the view is scrolled down more than one screen. On the Series screen the button sits above the Continue button.
+
+### Bookshelf
+
+The library's other view. [bookshelf.dart](app/lib/widgets/bookshelf.dart) stands the titles on shelves spine out: `packShelves` fills the rows, thickness follows the chapter count (`spineWidth`), and the cloth takes the cover's hue (`clothColor` in theme.dart). Tapping a spine pushes `PulledBookRoute` ([pulled_book.dart](app/lib/widgets/pulled_book.dart)), a see-through route whose own transition is the pull-out: the `Book` box starts exactly over the spine, flies to the middle and turns to its cover. The spine's place stays empty until the route is gone. The route asks for the place again on every frame, because the order may change while the book is out. Coming back from the series puts the book away by itself.
 
 ### Look
 

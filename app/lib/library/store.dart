@@ -142,6 +142,10 @@ class AppStore {
   LibrarySort get librarySort => LibrarySort.parse(_prefs.getString('librarySort'));
   Future<void> setLibrarySort(LibrarySort value) => _prefs.setString('librarySort', value.name);
 
+  /// Library screen shows titles as books on a shelf instead of a grid of covers.
+  bool get libraryShelf => _prefs.getBool('libraryShelf') ?? false;
+  Future<void> setLibraryShelf(bool value) => _prefs.setBool('libraryShelf', value);
+
   /// Where cbz-ripper runs, to check series for new chapters.
   String get ripperUrl => _prefs.getString('ripperUrl') ?? 'http://127.0.0.1:4317';
   Future<void> setRipperUrl(String value) => _prefs.setString('ripperUrl', value);

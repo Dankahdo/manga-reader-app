@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:typed_data';
@@ -11,7 +12,9 @@ import '../library/cbz.dart';
 import '../library/library.dart';
 import '../library/storage_access.dart';
 import '../library/store.dart';
+import '../widgets/bookshelf.dart';
 import '../widgets/coast.dart';
+import '../widgets/cover.dart';
 import '../widgets/scroll_to_top.dart';
 import '../widgets/seaside.dart';
 import 'series_screen.dart';
@@ -291,7 +294,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       final i = list?.indexWhere((s) => s.path == series.path) ?? -1;
       if (i >= 0 && fresh.chapterPaths.length != list![i].chapterPaths.length) list[i] = fresh;
     }); // also refreshes progress and "new" badges
-    await _autoBackup(); // after each reading session
+    unawaited(_autoBackup()); // after each reading session
   }
 
   @override
@@ -324,6 +327,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
               hintText: 'Find a title',
               leading: const Icon(Icons.search),
               onChanged: (v) => setState(() => _query = v),
+              // Here because a fifth button above would cover the coast's house.
+              trailing: [
+                IconButton(
+                  tooltip: store.libraryShelf ? 'Show covers' : 'Show bookshelf',
+                  icon: Icon(store.libraryShelf ? Icons.grid_view : Icons.shelves),
+                  onPressed: () async {
+                    await store.setLibraryShelf(!store.libraryShelf);
+                    setState(() {});
+                  },
+                ),
+              ],
             ),
           ),
         ),
@@ -503,31 +517,45 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               ),
             ],
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-              sliver: SliverGrid.builder(
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 170,
-                  childAspectRatio: 0.56,
-                  crossAxisSpacing: 10,
-                  mainAxisSpacing: 10,
+            if (store.libraryShelf)
+              Bookshelf(books: [for (final s in visible) _book(s)], onOpen: _openSeries)
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                sliver: SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                    maxCrossAxisExtent: 170,
+                    childAspectRatio: 0.56,
+                    crossAxisSpacing: 10,
+                    mainAxisSpacing: 10,
+                  ),
+                  itemCount: visible.length,
+                  itemBuilder: (context, i) {
+                    final s = visible[i];
+                    return _SeriesCard(
+                      series: s,
+                      progress: _progress(s),
+                      newChapters: _newCount(s),
+                      onTap: () => _openSeries(s),
+                    );
+                  },
                 ),
-                itemCount: visible.length,
-                itemBuilder: (context, i) {
-                  final s = visible[i];
-                  return _SeriesCard(
-                    series: s,
-                    progress: _progress(s),
-                    newChapters: _newCount(s),
-                    onTap: () => _openSeries(s),
-                  );
-                },
               ),
-            ),
             SliverToBoxAdapter(child: SizedBox(height: Seaside.clearing(context))),
           ],
         ),
       ),
+    );
+  }
+
+  ShelfBook _book(Series s) {
+    final progress = _progress(s);
+    return ShelfBook(
+      series: s,
+      label: progress?.label ?? _length(s),
+      fraction: progress?.fraction,
+      canResume: progress != null,
+      newChapters: _newCount(s),
     );
   }
 
@@ -574,6 +602,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 }
 
+/// A single file may hold many chapters; its count is only known once opened.
+String _length(Series s) => s.chapterPaths.length == 1 ? 'Single file' : '${s.chapterPaths.length} chapters';
+
 enum _LibraryAction { appearance, keepScreenOn, backup, restore, autoBackup }
 
 enum _AutoBackupChoice { pick, now, off }
@@ -598,7 +629,6 @@ class _SeriesCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final n = series.chapterPaths.length;
     return Card(
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
@@ -611,7 +641,7 @@ class _SeriesCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  _Cover(chapterPath: series.chapterPaths.first),
+                  Cover(chapterPath: series.chapterPaths.first),
                   if (newChapters > 0)
                     Positioned(
                       top: 6,
@@ -641,9 +671,8 @@ class _SeriesCard extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(series.name, maxLines: 2, overflow: TextOverflow.ellipsis, style: theme.textTheme.titleSmall),
-                  // A single file may hold many chapters; its count is only known once opened.
                   Text(
-                    progress?.label ?? (n == 1 ? 'Single file' : '$n chapters'),
+                    progress?.label ?? _length(series),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodySmall,
@@ -679,7 +708,7 @@ class _ContinueCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 76, child: _Cover(chapterPath: series.chapterPaths.first)),
+              SizedBox(width: 76, child: Cover(chapterPath: series.chapterPaths.first)),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
@@ -715,41 +744,6 @@ class _ContinueCard extends StatelessWidget {
           ),
         ),
       ),
-    );
-  }
-}
-
-/// Covers are the first page of the first chapter, cached for the session.
-class CoverCache {
-  static final _cache = <String, Future<Uint8List?>>{};
-  static Future<Uint8List?> get(String chapterPath) =>
-      _cache.putIfAbsent(chapterPath, () => loadFirstPage(chapterPath));
-  static void clear() => _cache.clear();
-}
-
-class _Cover extends StatelessWidget {
-  const _Cover({required this.chapterPath});
-  final String chapterPath;
-
-  @override
-  Widget build(BuildContext context) {
-    final placeholder = ColoredBox(
-      color: Theme.of(context).colorScheme.surfaceContainerHighest,
-      child: const Icon(Icons.menu_book_outlined, size: 40),
-    );
-    return FutureBuilder<Uint8List?>(
-      future: CoverCache.get(chapterPath),
-      builder: (context, snap) {
-        final bytes = snap.data;
-        if (bytes == null) return placeholder;
-        return Image.memory(
-          bytes,
-          fit: BoxFit.cover,
-          alignment: Alignment.topCenter,
-          cacheWidth: 340,
-          gaplessPlayback: true,
-        );
-      },
     );
   }
 }

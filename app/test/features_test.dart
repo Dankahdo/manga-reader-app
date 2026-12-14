@@ -1,7 +1,8 @@
 import 'dart:convert';
 import 'dart:typed_data';
-import 'dart:ui' show Color, Size;
+import 'dart:ui' show Brightness, Color, Size;
 
+import 'package:flutter/painting.dart' show HSLColor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:manga_reader/library/arcs.dart';
 import 'package:manga_reader/library/backup.dart';
@@ -10,6 +11,8 @@ import 'package:manga_reader/library/ripper.dart';
 import 'package:manga_reader/library/store.dart';
 import 'package:manga_reader/screens/reader_screen.dart';
 import 'package:manga_reader/theme.dart';
+import 'package:manga_reader/widgets/bookshelf.dart';
+import 'package:manga_reader/widgets/cover.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -301,6 +304,45 @@ just words
       expect(imageSize(webp), (800, 1112));
 
       expect(imageSize(Uint8List.fromList(utf8.encode('not an image'))), isNull);
+    });
+  });
+
+  group('bookshelf', () {
+    test('books fill a shelf in order, then start the next', () {
+      expect(packShelves([40, 40, 40], 100, 2), [[0, 1], [2]]);
+      expect(packShelves([49, 49], 100, 2), [[0, 1]]); // just fits
+      expect(packShelves([200, 40], 100, 2), [[0], [1]]); // too wide anywhere: a shelf of its own
+      expect(packShelves([], 100, 2), isEmpty);
+    });
+
+    test('longer series are thicker, up to a limit', () {
+      expect(spineWidth(400), greaterThan(spineWidth(100)));
+      expect(spineWidth(1500), spineWidth(1000));
+    });
+
+    test("cover hue: the strongest colour, none for black and white", () {
+      Uint8List pixels(Map<Color, int> counts) => Uint8List.fromList([
+        for (final MapEntry(key: c, value: n) in counts.entries)
+          for (var i = 0; i < n; i++) ...[(c.r * 255).round(), (c.g * 255).round(), (c.b * 255).round(), 255],
+      ]);
+      const cream = Color(0xFFFFF4DC), blue = Color(0xFF1040E0), red = Color(0xFFE01010);
+      expect(mainHue(pixels({cream: 80, blue: 20})), closeTo(226, 3));
+      expect(mainHue(pixels({red: 50, blue: 5})), anyOf(closeTo(0, 1), closeTo(360, 1)));
+      expect(mainHue(pixels({const Color(0xFF808080): 50, const Color(0xFFFFFFFF): 50})), isNull);
+      expect(mainHue(Uint8List(0)), isNull);
+    });
+
+    test('titles stay readable on every cloth', () {
+      for (final brightness in Brightness.values) {
+        for (final hue in [null, for (var h = 0.0; h < 360; h += 15) h]) {
+          for (var seed = 0; seed < 5; seed++) {
+            final cloth = clothColor(hue, seed, brightness);
+            final contrast = (clothInk.computeLuminance() + 0.05) / (cloth.computeLuminance() + 0.05);
+            expect(contrast, greaterThan(4.5), reason: '$hue $seed $brightness');
+            if (hue != null) expect((HSLColor.fromColor(cloth).hue - hue).abs(), lessThan(3));
+          }
+        }
+      }
     });
   });
 

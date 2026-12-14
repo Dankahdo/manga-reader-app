@@ -85,6 +85,31 @@ const _dusk = ColorScheme(
 final dayTheme = _theme(_day);
 final duskTheme = _theme(_dusk);
 
+/// Lettering on a book's cloth, day and dusk.
+const clothInk = Color(0xFFFBF7EC);
+
+/// Cloth for books whose cover has no colour: sea green, sky, straw,
+/// terracotta and lamplight.
+const _plainCloths = [164.0, 200.0, 46.0, 14.0, 30.0];
+
+/// The cloth a book on the shelf is bound in: the [hue] of its cover, faded
+/// like the rest of the app. Without one, [seed] picks a plain cloth. Dark
+/// enough in every hue for [clothInk] to be read on it.
+Color clothColor(double? hue, int seed, Brightness brightness) {
+  final dusk = brightness == Brightness.dark;
+  final depth = (seed % 5) * 0.012; // so neighbours of one hue differ
+  var cloth = HSLColor.fromAHSL(
+    1,
+    hue ?? _plainCloths[seed % _plainCloths.length],
+    (hue == null ? 0.2 : 0.34) - (dusk ? 0.04 : 0),
+    (dusk ? 0.29 : 0.37) + depth,
+  );
+  while (cloth.toColor().computeLuminance() > 0.155) {
+    cloth = cloth.withLightness(cloth.lightness - 0.01);
+  }
+  return cloth.toColor();
+}
+
 /// Reader controls, over the page. The reader is dusk at any hour: its
 /// surroundings stay plain black, so no colour tints the artwork.
 const readerBar = Color(0xEB16211F);
