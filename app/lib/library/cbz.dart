@@ -396,10 +396,30 @@ Future<Uint8List> loadPage(String path, PageEntry e) async {
   return runInBackground(() => _inflate(raw));
 }
 
-/// First page of a CBZ, for covers. Null if the archive has no images.
-Future<Uint8List?> loadFirstPage(String path) => runInBackground(() {
-      final first = readCbzChapters(path).first;
-      return first.entries.isEmpty ? null : readPageSync(path, first.entries.first);
+/// Where a cover comes from: a page of a CBZ by its entry name, or with no
+/// page the first suitable one.
+typedef CoverRef = ({String path, String? page});
+
+/// Cover of a CBZ: the given page, or without one its first page. Null if the archive has no images.
+///
+/// Webtoons cut into pages often open on empty ones, so those are passed
+/// over. They give themselves away without being decoded: they take next to
+/// no bytes for their size.
+Future<Uint8List?> loadCover(String path, {String? page}) => runInBackground(() {
+      final chapters = readCbzChapters(path);
+      if (page != null) {
+        for (final entry in chapters.expand((c) => c.entries)) {
+          if (entry.name == page) return readPageSync(path, entry);
+        }
+        // The file was replaced and has no such page now: pick one again.
+      }
+      final pages = chapters.first.entries;
+      for (final page in pages.take(8)) {
+        final bytes = readPageSync(path, page);
+        final size = imageSize(bytes);
+        if (size == null || bytes.length >= size.$1 * size.$2 * 0.02) return bytes;
+      }
+      return pages.isEmpty ? null : readPageSync(path, pages.first);
     });
 
 // ---------------------------------------------------------- chapter lists

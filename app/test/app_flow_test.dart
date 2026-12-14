@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:manga_reader/library/store.dart';
 import 'package:manga_reader/main.dart';
 import 'package:manga_reader/widgets/bookshelf.dart';
+import 'package:manga_reader/widgets/cover.dart';
 import 'package:manga_reader/widgets/pulled_book.dart';
 import 'package:manga_reader/widgets/seaside.dart';
 import 'package:path/path.dart' as p;
@@ -845,6 +846,60 @@ void main() {
     expect(find.byType(Book), findsNothing);
     expect(onShelf(tester, 'Moon Story'), isTrue);
     expect(tester.getRect(spine('Moon Story')).left, lessThan(tester.getRect(spine('Sun Tale')).left));
+  });
+
+  testWidgets('cover: picked from the pulled-out book, the series menu and the reader', (tester) async {
+    final store = await phone(tester);
+    await store.setLibraryShelf(true);
+    final moon = p.join(root.path, 'Moon Story');
+    String file(int n) => p.join(moon, 'Moon Story - c000$n.cbz');
+    await tester.pumpWidget(MangaReaderApp(store: store));
+    await settle(tester);
+
+    // From the pulled-out book: second chapter, second page. The book shows
+    // it at once, on its front and its spine.
+    await tapSpine(tester, 'Moon Story');
+    await settle(tester);
+    await tester.tap(find.text('Change cover'));
+    await settle(tester);
+    expect(find.text('Choose a cover'), findsOneWidget);
+    expect(find.text('Use default'), findsNothing);
+    expect(find.byKey(const ValueKey('cover page 3')), findsOneWidget);
+    await tester.tap(find.byTooltip('Next chapter'));
+    await settle(tester);
+    expect(find.byKey(const ValueKey('cover page 3')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('cover page 2')));
+    await settle(tester);
+    expect(store.cover(moon), (path: file(2), page: '002.png'));
+    final onBook = tester.widgetList<Cover>(find.descendant(of: find.byType(Book), matching: find.byType(Cover)));
+    expect([for (final c in onBook) c.cover], List.filled(2, (path: file(2), page: '002.png')));
+
+    // From the series menu: opens where the cover is from; back to the default.
+    await tester.tap(find.text('Chapters'));
+    await settle(tester);
+    await tester.tap(find.byTooltip('More'));
+    await pumpAnimations(tester);
+    await tester.tap(find.text('Choose cover…'));
+    await settle(tester);
+    expect(find.text('Ch. 2 - Orbit'), findsOneWidget);
+    await tester.tap(find.text('Use default'));
+    await settle(tester);
+    expect(store.cover(moon), isNull);
+    expect(find.text('Cover changed'), findsOneWidget);
+
+    // From the reader: the page being read.
+    await tester.tap(find.text('Ch. 1 - Arrival'));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+    await settle(tester);
+    await tester.tapAt(tester.getCenter(find.byType(PageView)));
+    await tester.pump(const Duration(milliseconds: 300)); // past the double-tap window
+    await tester.tap(find.byTooltip('Reading mode'));
+    await pumpAnimations(tester);
+    await tester.tap(find.text('Use this page as cover'));
+    await pumpAnimations(tester);
+    expect(store.cover(moon), (path: file(1), page: '002.png'));
+    expect(find.text('Page 2 is now the cover'), findsOneWidget);
   });
 
   testWidgets('reader: double-tap the middle to zoom, single taps still turn pages', (tester) async {

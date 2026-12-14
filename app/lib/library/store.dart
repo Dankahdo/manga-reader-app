@@ -6,6 +6,8 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'arcs.dart';
+import 'cbz.dart' show CoverRef;
+import 'library.dart' show Series;
 
 enum ReadingMode {
   rightToLeft('Right to left'),
@@ -167,6 +169,24 @@ class AppStore {
 
   /// When a chapter of the series was last opened (milliseconds since epoch).
   int? readAt(String seriesPath) => _prefs.getInt('readAt:$seriesPath');
+
+  /// The page picked as a series' cover, or null to use the default.
+  CoverRef? cover(String seriesPath) => switch (_prefs.getStringList('cover:$seriesPath')) {
+        [final path, final page] => (path: path, page: page),
+        _ => null,
+      };
+  Future<void> setCover(String seriesPath, CoverRef? cover) => cover?.page == null
+      ? _prefs.remove('cover:$seriesPath')
+      : _prefs.setStringList('cover:$seriesPath', [cover!.path, cover.page!]);
+
+  /// The cover to show for a series: the picked page while its file is still
+  /// there, otherwise the start of the first chapter.
+  CoverRef coverOf(Series series) {
+    final picked = cover(series.path);
+    return picked != null && series.chapterPaths.contains(picked.path)
+        ? picked
+        : (path: series.chapterPaths.first, page: null);
+  }
 
   // ---- arcs ----
 

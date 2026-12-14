@@ -11,6 +11,7 @@ import '../library/store.dart';
 import '../widgets/scroll_to_top.dart';
 import '../widgets/seaside.dart';
 import 'arcs_screen.dart';
+import 'cover_picker_screen.dart';
 import 'new_chapters_dialog.dart';
 import 'reader_screen.dart';
 
@@ -271,6 +272,14 @@ class _SeriesScreenState extends State<SeriesScreen> {
             onSelected: (action) => action(),
             itemBuilder: (_) => [
               PopupMenuItem(
+                value: _chooseCover,
+                child: const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.image_outlined),
+                  title: Text('Choose cover…'),
+                ),
+              ),
+              PopupMenuItem(
                 value: _checkForNew,
                 // A one-file series has no folder to download chapters into.
                 enabled: FileSystemEntity.isDirectorySync(_seriesPath),
@@ -322,6 +331,20 @@ class _SeriesScreenState extends State<SeriesScreen> {
     _flashTimer = Timer(const Duration(milliseconds: 1600), () {
       if (mounted) setState(() => _flash = null);
     });
+  }
+
+  Future<void> _chooseCover() async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => CoverPickerScreen(series: _series, store: _store, chapters: _chapters),
+      ),
+    );
+    if (changed != true || !mounted) return;
+    // The cover isn't shown on this screen, so say so.
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Cover changed'), duration: Duration(milliseconds: 1500)));
   }
 
   Future<void> _checkForNew() async {

@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' show Brightness, Color, Size;
 
-import 'package:flutter/painting.dart' show HSLColor;
+import 'package:flutter/painting.dart' show Alignment, HSLColor;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:manga_reader/library/arcs.dart';
 import 'package:manga_reader/library/backup.dart';
@@ -109,6 +109,7 @@ just words
         'last:$series': ch1,
         'bookmarks:$series': [ch7],
         'read:$series': [ch1, ch7],
+        'cover:$series': [ch7, 'vol 1/003.jpg'],
         'arcs:$series': jsonEncode([
           {'name': 'Romance Dawn', 'start': ch1, 'end': ch7, 'color': 0},
         ]),
@@ -127,6 +128,7 @@ just words
       expect(restored['last:$pSeries'], pCh1);
       expect(restored['bookmarks:$pSeries'], [pCh7]);
       expect(restored['read:$pSeries'], [pCh1, pCh7]);
+      expect(restored['cover:$pSeries'], [pCh7, 'vol 1/003.jpg']);
       final arc = (jsonDecode(restored['arcs:$pSeries'] as String) as List).single as Map;
       expect((arc['name'], arc['start'], arc['end'], arc['color']), ('Romance Dawn', pCh1, pCh7, 0));
       expect(restored['readingMode'], 'rightToLeft');
@@ -320,29 +322,63 @@ just words
       expect(spineWidth(1500), spineWidth(1000));
     });
 
-    test("cover hue: the strongest colour, none for black and white", () {
-      Uint8List pixels(Map<Color, int> counts) => Uint8List.fromList([
+    test('cover colours: the strongest and an unlike second, none for black and white', () {
+      CoverColors of(Map<Color, int> counts) => coverColors(Uint8List.fromList([
         for (final MapEntry(key: c, value: n) in counts.entries)
           for (var i = 0; i < n; i++) ...[(c.r * 255).round(), (c.g * 255).round(), (c.b * 255).round(), 255],
-      ]);
-      const cream = Color(0xFFFFF4DC), blue = Color(0xFF1040E0), red = Color(0xFFE01010);
-      expect(mainHue(pixels({cream: 80, blue: 20})), closeTo(226, 3));
-      expect(mainHue(pixels({red: 50, blue: 5})), anyOf(closeTo(0, 1), closeTo(360, 1)));
-      expect(mainHue(pixels({const Color(0xFF808080): 50, const Color(0xFFFFFFFF): 50})), isNull);
-      expect(mainHue(Uint8List(0)), isNull);
+      ]));
+      const cream = Color(0xFFFFF8E8), blue = Color(0xFF1040E0), red = Color(0xFFE01010), brick = Color(0xFFC01818);
+      expect(of({cream: 80, blue: 20}).main, blue);
+      expect(of({cream: 80, blue: 20}).accent, isNull);
+      expect(of({red: 50, blue: 15}).main, red);
+      expect(of({red: 50, blue: 15}).accent, blue);
+      expect(of({red: 50, brick: 20}).accent, isNull); // just another red
+      expect(of({const Color(0xFF808080): 50, const Color(0xFFFFFFFF): 50}).main, isNull);
+      expect(of({}).main, isNull);
     });
 
     test('titles stay readable on every cloth', () {
       for (final brightness in Brightness.values) {
-        for (final hue in [null, for (var h = 0.0; h < 360; h += 15) h]) {
-          for (var seed = 0; seed < 5; seed++) {
-            final cloth = clothColor(hue, seed, brightness);
+        for (final main in [
+          null,
+          for (var h = 0.0; h < 360; h += 15)
+            for (final s in [0.2, 1.0])
+              for (final l in [0.1, 0.5, 0.9]) HSLColor.fromAHSL(1, h, s, l).toColor(),
+        ]) {
+          for (var seed = 0; seed < 20; seed++) {
+            final cloth = clothColor(main, seed, brightness);
             final contrast = (clothInk.computeLuminance() + 0.05) / (cloth.computeLuminance() + 0.05);
-            expect(contrast, greaterThan(4.5), reason: '$hue $seed $brightness');
-            if (hue != null) expect((HSLColor.fromColor(cloth).hue - hue).abs(), lessThan(3));
+            expect(contrast, greaterThan(4.5), reason: '$main $seed $brightness');
+            for (final accent in [null, main]) {
+              final (paper, ink) = clothLabel(cloth, clothAccent(accent, brightness), brightness);
+              final onLabel = (paper.computeLuminance() + 0.05) / (ink.computeLuminance() + 0.05);
+              expect(onLabel, greaterThan(4.5), reason: 'label: $main $seed $brightness');
+            }
           }
         }
       }
+    });
+
+    test('a page that opens blank is shown from where the drawing starts', () {
+      Uint8List page(int blank) => Uint8List.fromList([
+        for (var y = 0; y < 20; y++)
+          for (var x = 0; x < 4; x++) ...List.filled(4, y >= blank && x == 2 ? 0 : 250 + x),
+      ]);
+      expect(coverFocus(page(8), 4, 20), 8);
+      expect(coverFocus(page(0), 4, 20), 0);
+      expect(coverFocus(page(2), 4, 20), 0); // just a margin
+      expect(coverFocus(page(20), 4, 20), 0); // nothing on it at all
+
+      const colors = CoverColors(focus: 3, pageHeight: 6);
+      expect(colors.alignment(1).y, closeTo(0.2, 0.001)); // 3 of the 5 widths it can move
+      expect(const CoverColors(focus: 5, pageHeight: 6).alignment(0.5).y, 1); // no further than its end
+      expect(const CoverColors().alignment(1), Alignment.topCenter);
+    });
+
+    test('a dark cover gets a darker cloth than a bright one of the same hue', () {
+      final dark = clothColor(const Color(0xFF401010), 0, Brightness.light);
+      final bright = clothColor(const Color(0xFFE05050), 0, Brightness.light);
+      expect(dark.computeLuminance(), lessThan(bright.computeLuminance() * 0.7));
     });
   });
 

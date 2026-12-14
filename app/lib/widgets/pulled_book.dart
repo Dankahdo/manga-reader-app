@@ -13,21 +13,26 @@ import 'cover.dart';
 /// with it below. Leaving the route runs it all backwards.
 class PulledBookRoute extends PopupRoute<void> {
   PulledBookRoute({
-    required this.book,
-    required this.cloth,
+    required this.looks,
+    required this.restyled,
     required this.spineSize,
     required this.slot,
     required this.onOpen,
+    required this.onChangeCover,
     required this.veil,
     required this.still,
   });
-  final ShelfBook book;
-  final Color cloth;
+
+  /// The book and its binding. Both change when another cover is picked
+  /// while it is out, which [restyled] tells.
+  final (ShelfBook, Binding) Function() looks;
+  final Listenable restyled;
   final Size spineSize;
 
   /// Where the book's place on the shelf is now, if it is on screen.
   final Rect? Function() slot;
   final Future<void> Function(Series series, {bool resume}) onOpen;
+  final void Function(Series series) onChangeCover;
 
   /// Laid over the shelf while the book is out.
   final Color veil;
@@ -60,13 +65,12 @@ class _PulledBook extends StatelessWidget {
   Future<void> _open(BuildContext context, {bool resume = false}) async {
     if (!route.isCurrent) return; // already opening, or on its way back
     final navigator = Navigator.of(context);
-    await route.onOpen(route.book.series, resume: resume);
+    await route.onOpen(route.looks().$1.series, resume: resume);
     if (route.isCurrent) navigator.pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final book = route.book;
     final area = MediaQuery.paddingOf(context).deflateRect(Offset.zero & MediaQuery.sizeOf(context));
     // On its side a phone has no room below the book, so the text goes beside it.
     final beside = area.width > area.height && area.height < 560;
@@ -89,10 +93,9 @@ class _PulledBook extends StatelessWidget {
       child: Stack(
         children: [
           AnimatedBuilder(
-            animation: animation,
-            // Built once: only the box around them changes while the book moves.
-            child: _Front(book: book, cloth: route.cloth),
-            builder: (context, front) {
+            animation: Listenable.merge([animation, route.restyled]),
+            builder: (context, _) {
+              final (book, binding) = route.looks();
               final t = animation.value;
               final slot = route.still ? null : route.slot();
               // Out of the row first, then across the room while it turns.
@@ -117,9 +120,9 @@ class _PulledBook extends StatelessWidget {
                     shade: fly,
                     spine: SizedBox.fromSize(
                       size: route.spineSize,
-                      child: BookSpine(title: book.series.name, cloth: route.cloth, newChapters: book.newChapters),
+                      child: BookSpine(book: book, binding: binding),
                     ),
-                    front: front!,
+                    front: _Front(book: book, binding: binding),
                     onTap: () => _open(context),
                   ),
                 ),
@@ -147,7 +150,7 @@ class _PulledBook extends StatelessWidget {
   Widget _info(BuildContext context, bool beside) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final book = route.book;
+    final (book, _) = route.looks();
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 420),
       child: Column(
@@ -181,6 +184,7 @@ class _PulledBook extends StatelessWidget {
           ],
           const SizedBox(height: 20),
           Wrap(
+            alignment: beside ? WrapAlignment.start : WrapAlignment.center,
             spacing: 10,
             runSpacing: 8,
             children: [
@@ -195,6 +199,14 @@ class _PulledBook extends StatelessWidget {
                 FilledButton(onPressed: () => _open(context), child: const Text('Chapters')),
             ],
           ),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            icon: const Icon(Icons.image_outlined, size: 18),
+            label: const Text('Change cover'),
+            onPressed: () {
+              if (route.isCurrent) route.onChangeCover(book.series);
+            },
+          ),
         ],
       ),
     );
@@ -203,9 +215,9 @@ class _PulledBook extends StatelessWidget {
 
 /// The cover, or plain cloth with the title on it while there is none.
 class _Front extends StatelessWidget {
-  const _Front({required this.book, required this.cloth});
+  const _Front({required this.book, required this.binding});
   final ShelfBook book;
-  final Color cloth;
+  final Binding binding;
 
   @override
   Widget build(BuildContext context) {
@@ -213,10 +225,11 @@ class _Front extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         Cover(
-          chapterPath: book.series.chapterPaths.first,
+          cover: book.cover,
           cacheWidth: 720,
+          alignment: binding.art.alignment(Book.aspect),
           placeholder: ColoredBox(
-            color: cloth,
+            color: binding.cloth,
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Center(

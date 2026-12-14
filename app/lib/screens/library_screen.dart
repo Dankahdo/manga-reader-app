@@ -17,6 +17,7 @@ import '../widgets/coast.dart';
 import '../widgets/cover.dart';
 import '../widgets/scroll_to_top.dart';
 import '../widgets/seaside.dart';
+import 'cover_picker_screen.dart';
 import 'series_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
@@ -297,6 +298,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
     unawaited(_autoBackup()); // after each reading session
   }
 
+  Future<void> _changeCover(Series series) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => CoverPickerScreen(series: series, store: widget.store)),
+    );
+    if (changed == true && mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -504,6 +513,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     separatorBuilder: (_, _) => const SizedBox(width: 10),
                     itemBuilder: (context, i) => _ContinueCard(
                       series: recent[i],
+                      cover: store.coverOf(recent[i]),
                       progress: _progress(recent[i]),
                       onTap: () => _openSeries(recent[i], resume: true),
                     ),
@@ -518,7 +528,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
               ),
             ],
             if (store.libraryShelf)
-              Bookshelf(books: [for (final s in visible) _book(s)], onOpen: _openSeries)
+              Bookshelf(
+                books: [for (final s in visible) _book(s)],
+                onOpen: _openSeries,
+                onChangeCover: _changeCover,
+              )
             else
               SliverPadding(
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
@@ -534,6 +548,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                     final s = visible[i];
                     return _SeriesCard(
                       series: s,
+                      cover: store.coverOf(s),
                       progress: _progress(s),
                       newChapters: _newCount(s),
                       onTap: () => _openSeries(s),
@@ -552,6 +567,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
     final progress = _progress(s);
     return ShelfBook(
       series: s,
+      cover: widget.store.coverOf(s),
       label: progress?.label ?? _length(s),
       fraction: progress?.fraction,
       canResume: progress != null,
@@ -618,8 +634,15 @@ class _Progress {
 }
 
 class _SeriesCard extends StatelessWidget {
-  const _SeriesCard({required this.series, required this.onTap, this.progress, this.newChapters = 0});
+  const _SeriesCard({
+    required this.series,
+    required this.cover,
+    required this.onTap,
+    this.progress,
+    this.newChapters = 0,
+  });
   final Series series;
+  final CoverRef cover;
   final VoidCallback onTap;
   final _Progress? progress;
 
@@ -641,7 +664,7 @@ class _SeriesCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Cover(chapterPath: series.chapterPaths.first),
+                  Cover(cover: cover),
                   if (newChapters > 0)
                     Positioned(
                       top: 6,
@@ -690,8 +713,14 @@ class _SeriesCard extends StatelessWidget {
 /// A recently read series: cover, name, where you are. Tapping goes
 /// straight back into the reader.
 class _ContinueCard extends StatelessWidget {
-  const _ContinueCard({required this.series, required this.progress, required this.onTap});
+  const _ContinueCard({
+    required this.series,
+    required this.cover,
+    required this.progress,
+    required this.onTap,
+  });
   final Series series;
+  final CoverRef cover;
   final _Progress? progress;
   final VoidCallback onTap;
 
@@ -708,7 +737,7 @@ class _ContinueCard extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SizedBox(width: 76, child: Cover(chapterPath: series.chapterPaths.first)),
+              SizedBox(width: 76, child: Cover(cover: cover)),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),

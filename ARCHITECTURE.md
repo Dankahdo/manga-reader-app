@@ -76,6 +76,7 @@ All state is flat keys in SharedPreferences (Windows: `%APPDATA%\dev.mangareader
 | `last:<seriesPath>`, `readAt:<seriesPath>` | last chapter opened, when |
 | `seen:<seriesPath>` | chapter count when last opened → "new chapters" badge |
 | `mode:`, `fit:`, `spread:` + seriesPath | per-series reader options |
+| `cover:<seriesPath>` | page picked as the cover: [CBZ path, entry name]. Absent = default |
 | `bookmarks:`, `arcs:` + seriesPath | bookmarks (string list), arcs (JSON) |
 | global: `readingMode`, `chaptersNewestFirst`, `chapterGrid`, `showArcs`, `keepScreenOn`, `doubleTapZoom`, `libraryFilter`, `librarySort`, `libraryShelf` (bookshelf instead of cover grid), `appearance` (system/day/dusk) | settings |
 | device-only (`_deviceKeys`, excluded from backups): `libraryPath`, `autoBackupDir`, `lastAutoBackup`, `ripperUrl` | |
@@ -92,7 +93,7 @@ All state is flat keys in SharedPreferences (Windows: `%APPDATA%\dev.mangareader
 - **Library scan**: `scanLibrary` → `scanLibrarySync` in a background isolate. Natural sort everywhere (`compareNatural`).
 - **Chapter lists**: `loadChapters(paths, cacheKey: series.path)` reads central directories in up to 4 isolates (`_readParallel`). Results are cached as JSON in `<appSupport>/chapters/<fnv1a(seriesPath)>.json`, validated per file by `mtime:size`. Bump `_cacheVersion` when `CbzInfo`/`PageEntry` JSON or `readCbzChapters` output changes. `chapterCacheDir` is null in tests (no cache).
 - **Pages**: `loadPage` reads the local header at `PageEntry.offset` directly for stored/deflate entries, inflates in an isolate; falls back to `readCbzEntry` (full archive parse) otherwise. `loadPageSizes` reads image headers (JPEG/PNG/GIF/WebP) for spread layout. ReaderScreen memoizes page bytes in `_pages`; in the paged modes `_decodeAhead` also decodes the neighbouring pages (and the next chapter's first) into Flutter's image cache, so a page turn never shows black. It must request the same `ImageProvider` as the page widgets (`_fittedImage`/`_widthImage`).
-- **Covers**: `loadFirstPage`, cached per session in `CoverCache` ([cover.dart](app/lib/widgets/cover.dart)), which also works out each cover's main hue for the bookshelf.
+- **Covers**: `AppStore.coverOf` says which page (`CoverRef`: the picked one, else the default), `loadCover` reads it (the default is the first page that isn't blank, judged by bytes per pixel), cached per session in `CoverCache` ([cover.dart](app/lib/widgets/cover.dart)), which also works out each cover's two main colours (`coverColors`) and where the drawing starts on a page with a blank top (`coverFocus`) for the bookshelf.
 - **`runInBackground`** ([background.dart](app/lib/util/background.dart)): `Isolate.run`, but in debug mode falls back to the main isolate if the isolate doesn't start within 1 s (VS Code debugger leaves isolates spawned during attach paused). Always use it instead of `Isolate.run`.
 
 ## Screens
@@ -103,13 +104,14 @@ All state is flat keys in SharedPreferences (Windows: `%APPDATA%\dev.mangareader
 | SeriesScreen | [series_screen.dart](app/lib/screens/series_screen.dart) | Chapter list or grid, read state, bookmarks, arcs highlighting, mark read/unread (single, up-to, from), go-to-chapter, Continue. Fixed row heights so it opens scrolled to the current chapter. |
 | ReaderScreen | [reader_screen.dart](app/lib/screens/reader_screen.dart) | RTL / LTR paged (`_ZoomablePage`, `_FitWidthPage`, two-page spreads via `spreadLayout`, shown when `fitsSpread`: landscape or an unfolded foldable) and vertical webtoon (`_VerticalPage`, pull-to-next-chapter). Flows across chapter boundaries by tap, key or swipe. Saves progress, wakelock, immersive mode, F11 fullscreen on desktop. |
 | ArcsScreen | [arcs_screen.dart](app/lib/screens/arcs_screen.dart) | Create/edit/delete arcs; paste-import via `parseArcText` / `resolveArcLine`. |
+| CoverPickerScreen | [cover_picker_screen.dart](app/lib/screens/cover_picker_screen.dart) | Pick a cover from the pages of any chapter, or go back to the default. Opened from a pulled-out book and the Series menu; the reader's menu sets the current page directly. |
 | New chapters dialog | [new_chapters_dialog.dart](app/lib/screens/new_chapters_dialog.dart) | Reads/asks for `SeriesSource`, calls cbz-ripper `inspect`, diffs by chapter number (`newRemoteChapters`), downloads with SSE progress, then the series is re-scanned (`rescanSeries`). |
 
 The Library view and the Series chapter list are wrapped in `ScrollToTop` ([scroll_to_top.dart](app/lib/widgets/scroll_to_top.dart)). It shows a small "Back to top" button once the view is scrolled down more than one screen. On the Series screen the button sits above the Continue button.
 
 ### Bookshelf
 
-The library's other view. [bookshelf.dart](app/lib/widgets/bookshelf.dart) stands the titles on shelves spine out: `packShelves` fills the rows, thickness follows the chapter count (`spineWidth`), and the cloth takes the cover's hue (`clothColor` in theme.dart). Tapping a spine pushes `PulledBookRoute` ([pulled_book.dart](app/lib/widgets/pulled_book.dart)), a see-through route whose own transition is the pull-out: the `Book` box starts exactly over the spine, flies to the middle and turns to its cover. The spine's place stays empty until the route is gone. The route asks for the place again on every frame, because the order may change while the book is out. Coming back from the series puts the book away by itself.
+The library's other view. [bookshelf.dart](app/lib/widgets/bookshelf.dart) stands the titles on shelves spine out: `packShelves` fills the rows, thickness follows the chapter count (`spineWidth`), and each spine (`BookSpine`) carries a piece of the cover, cloth and trim in the cover's colours (`clothColor`, `clothAccent` in theme.dart) and one of three `BindingStyle`s picked by title. Tapping a spine pushes `PulledBookRoute` ([pulled_book.dart](app/lib/widgets/pulled_book.dart)), a see-through route whose own transition is the pull-out: the `Book` box starts exactly over the spine, flies to the middle and turns to its cover. The spine's place stays empty until the route is gone. The route asks for the place again on every frame, because the order may change while the book is out. Coming back from the series puts the book away by itself.
 
 ### Look
 

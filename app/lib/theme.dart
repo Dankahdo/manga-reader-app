@@ -92,22 +92,46 @@ const clothInk = Color(0xFFFBF7EC);
 /// terracotta and lamplight.
 const _plainCloths = [164.0, 200.0, 46.0, 14.0, 30.0];
 
-/// The cloth a book on the shelf is bound in: the [hue] of its cover, faded
-/// like the rest of the app. Without one, [seed] picks a plain cloth. Dark
-/// enough in every hue for [clothInk] to be read on it.
-Color clothColor(double? hue, int seed, Brightness brightness) {
+/// The cloth a book on the shelf is bound in: the [main] colour of its cover,
+/// faded like the rest of the app but still darker or brighter as the cover
+/// is. Without one, [seed] picks a plain cloth. Dark enough in every colour
+/// for [clothInk] to be read on it.
+Color clothColor(Color? main, int seed, Brightness brightness) {
   final dusk = brightness == Brightness.dark;
-  final depth = (seed % 5) * 0.012; // so neighbours of one hue differ
+  final HSLColor of;
+  if (main == null) {
+    of = HSLColor.fromAHSL(1, _plainCloths[seed % _plainCloths.length], 0.1, 0.3 + (seed % 4) * 0.12);
+  } else {
+    of = HSLColor.fromColor(main);
+  }
   var cloth = HSLColor.fromAHSL(
     1,
-    hue ?? _plainCloths[seed % _plainCloths.length],
-    (hue == null ? 0.2 : 0.34) - (dusk ? 0.04 : 0),
-    (dusk ? 0.29 : 0.37) + depth,
+    of.hue,
+    0.16 + of.saturation * 0.34 - (dusk ? 0.03 : 0),
+    (dusk ? 0.16 : 0.2) + of.lightness.clamp(0.1, 0.8) * 0.3,
   );
   while (cloth.toColor().computeLuminance() > 0.155) {
     cloth = cloth.withLightness(cloth.lightness - 0.01);
   }
   return cloth.toColor();
+}
+
+/// The second colour on a spine: the [accent] of its cover, light enough to
+/// stand out from any cloth.
+Color clothAccent(Color? accent, Brightness brightness) {
+  if (accent == null) return const Color(0xFFE6D9B8);
+  final of = HSLColor.fromColor(accent);
+  return HSLColor.fromAHSL(1, of.hue, 0.25 + of.saturation * 0.3, brightness == Brightness.dark ? 0.62 : 0.7).toColor();
+}
+
+/// A paper label pasted on cloth, tinted with the spine's [accent], and the
+/// [cloth]-coloured ink on it. At dusk it dims with the room.
+(Color paper, Color ink) clothLabel(Color cloth, Color accent, Brightness brightness) {
+  final paper = Color.lerp(clothInk, accent, 0.45)!;
+  return (
+    brightness == Brightness.dark ? Color.lerp(paper, Colors.black, 0.22)! : paper,
+    Color.lerp(cloth, Colors.black, 0.5)!,
+  );
 }
 
 /// Reader controls, over the page. The reader is dusk at any hour: its

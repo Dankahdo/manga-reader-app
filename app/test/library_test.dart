@@ -151,9 +151,47 @@ void main() {
             expect(utf8.decode(await loadPage(path, entry)), expected);
           }
         }
-        expect(utf8.decode((await loadFirstPage(path))!), 'image:a/1.jpg ' * 50);
+        expect(utf8.decode((await loadCover(path))!), 'image:a/1.jpg ' * 50);
       });
     }
+
+    test('the cover is the first page with something on it', () async {
+      // Headers of 1000 x 1000 PNGs, padded to the weight of their drawing.
+      Uint8List page(int bytes) => Uint8List(bytes)
+        ..setAll(0, [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13])
+        ..setAll(12, [...'IHDR'.codeUnits, 0, 0, 0x03, 0xE8, 0, 0, 0x03, 0xE8]);
+      String cbz(String name, List<int> weights) {
+        final archive = Archive();
+        for (final (i, w) in weights.indexed) {
+          archive.addFile(ArchiveFile('${i + 1}.png', w, page(w)));
+        }
+        final path = p.join(root.path, name);
+        File(path).writeAsBytesSync(ZipEncoder().encode(archive));
+        return path;
+      }
+
+      expect((await loadCover(cbz('webtoon.cbz', [1700, 9900, 72000, 80000])))!.length, 72000);
+      expect((await loadCover(cbz('manga.cbz', [90000, 80000])))!.length, 90000);
+      expect((await loadCover(cbz('empty.cbz', [1700, 1800])))!.length, 1700); // nothing better: the first
+
+      // A picked page is used whatever is on it, unless it is gone.
+      final manga = p.join(root.path, 'manga.cbz');
+      expect((await loadCover(manga, page: '2.png'))!.length, 80000);
+      expect((await loadCover(manga, page: '9.png'))!.length, 90000);
+    });
+
+    test('a picked cover is kept per series and dropped when its file is gone', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      const series = Series(name: 'S', path: 'lib/S', chapterPaths: ['lib/S/1.cbz', 'lib/S/2.cbz']);
+      expect(store.coverOf(series), (path: 'lib/S/1.cbz', page: null));
+      await store.setCover(series.path, (path: 'lib/S/2.cbz', page: '004.png'));
+      expect(store.coverOf(series), (path: 'lib/S/2.cbz', page: '004.png'));
+      const shorter = Series(name: 'S', path: 'lib/S', chapterPaths: ['lib/S/1.cbz']);
+      expect(store.coverOf(shorter), (path: 'lib/S/1.cbz', page: null));
+      await store.setCover(series.path, null);
+      expect(store.cover(series.path), isNull);
+    });
 
     test('a wrong offset falls back to finding the page by name', () {
       final path = p.join(root.path, 'x.cbz');

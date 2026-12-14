@@ -16,7 +16,7 @@ const _libraryToken = '{library}';
 
 /// Saved keys whose part after the prefix is a series or chapter path.
 const _pathKeyPrefixes = [
-  'page:', 'pages:', 'last:', 'mode:', 'bookmarks:', 'read:', 'arcs:', 'seen:', 'readAt:', 'fit:', 'spread:', //
+  'page:', 'pages:', 'last:', 'mode:', 'bookmarks:', 'read:', 'arcs:', 'seen:', 'readAt:', 'fit:', 'spread:', 'cover:', //
 ];
 
 class BackupException implements Exception {
@@ -55,6 +55,8 @@ String absolutizePath(String path, String root) {
 Object _mapValue(String key, Object value, String Function(String) mapPath) {
   if (key.startsWith('last:') && value is String) return mapPath(value);
   if ((key.startsWith('bookmarks:') || key.startsWith('read:')) && value is List) return [for (final v in value) mapPath(v as String)];
+  // A cover is a file and the name of a page inside it.
+  if (key.startsWith('cover:') && value is List && value.length == 2) return [mapPath(value[0] as String), value[1] as String];
   if (key.startsWith('arcs:') && value is String) {
     final arcs = jsonDecode(value) as List;
     return jsonEncode([

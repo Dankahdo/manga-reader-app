@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../library/cbz.dart' show CoverRef;
 import '../library/library.dart';
 import '../theme.dart';
 import 'cover.dart';
@@ -11,12 +12,14 @@ import 'pulled_book.dart';
 class ShelfBook {
   const ShelfBook({
     required this.series,
+    required this.cover,
     required this.label,
     this.fraction,
     this.canResume = false,
     this.newChapters = 0,
   });
   final Series series;
+  final CoverRef cover;
 
   /// Where the reader is in it, or how long it is.
   final String label;
@@ -27,18 +30,21 @@ class ShelfBook {
   final int newChapters;
 }
 
-const _shelfHeight = 176.0;
+const _shelfHeight = 192.0;
 const _gap = 1.5;
 
 /// The library as books on floating shelves, spines out. Tapping one pulls it
 /// out and turns it to show its cover ([PulledBookRoute]); its place on the
 /// shelf stays empty until it is put back. A sliver.
 class Bookshelf extends StatefulWidget {
-  const Bookshelf({super.key, required this.books, required this.onOpen});
+  const Bookshelf({super.key, required this.books, required this.onOpen, required this.onChangeCover});
   final List<ShelfBook> books;
 
   /// Opens a series. Completes once the reader is back from it.
   final Future<void> Function(Series series, {bool resume}) onOpen;
+
+  /// Lets the reader pick another cover for a series.
+  final void Function(Series series) onChangeCover;
 
   @override
   State<Bookshelf> createState() => _BookshelfState();
@@ -52,22 +58,29 @@ class _BookshelfState extends State<Bookshelf> {
   /// Path of the series that is off the shelf.
   String? _out;
 
+  /// Counts up when a spine has new looks, so a book that is out changes too.
+  final _restyled = ValueNotifier(0);
+
   Rect? _slot(String path) {
     final box = _spines[path]?.context.findRenderObject();
     return box is RenderBox && box.attached && box.hasSize ? box.localToGlobal(Offset.zero) & box.size : null;
   }
 
-  Future<void> _pull(ShelfBook book, Color cloth) async {
-    if (_out != null) return;
-    final path = book.series.path;
-    final slot = _slot(path);
-    if (slot == null) return;
+  Future<void> _pull(String path) async {
+    final spine = _spines[path], slot = _slot(path);
+    if (_out != null || spine == null || slot == null) return;
+    var looks = (spine.widget.book, spine._binding);
     final route = PulledBookRoute(
-      book: book,
-      cloth: cloth,
+      // As it is on the shelf now, or was last, if it has left the list.
+      looks: () => looks = switch (_spines[path]) {
+        final spine? => (spine.widget.book, spine._binding),
+        null => looks,
+      },
+      restyled: _restyled,
       spineSize: slot.size,
       slot: () => _slot(path),
       onOpen: widget.onOpen,
+      onChangeCover: widget.onChangeCover,
       veil: Theme.of(context).colorScheme.surface.withValues(alpha: 0.94),
       still: MediaQuery.disableAnimationsOf(context),
     );
@@ -155,17 +168,31 @@ class _Spine extends StatefulWidget {
 }
 
 class _SpineState extends State<_Spine> {
-  late double? _hue = CoverCache.knownHue(_cover);
-  String get _cover => widget.book.series.chapterPaths.first;
+  late CoverColors? _colors = CoverCache.knownColors(widget.book.cover);
+
+  /// As last built.
+  late Binding _binding;
   String get _path => widget.book.series.path;
 
   @override
   void initState() {
     super.initState();
     widget.shelf._spines[_path] = this; // the key is the path, so it never changes
-    CoverCache.hue(_cover).then((hue) {
-      if (mounted && hue != _hue) setState(() => _hue = hue);
-    });
+    _loadColors();
+  }
+
+  @override
+  void didUpdateWidget(_Spine old) {
+    super.didUpdateWidget(old);
+    if (old.book.cover != widget.book.cover) _loadColors();
+  }
+
+  Future<void> _loadColors() async {
+    final cover = widget.book.cover;
+    final colors = await CoverCache.colors(cover);
+    if (!mounted || cover != widget.book.cover) return;
+    setState(() => _colors = colors);
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.shelf._restyled.value++);
   }
 
   @override
@@ -179,8 +206,14 @@ class _SpineState extends State<_Spine> {
     final book = widget.book;
     final name = book.series.name;
     final seed = _steady(name);
-    final cloth = clothColor(_hue, seed, Theme.of(context).brightness);
-    void pull() => widget.shelf._pull(book, cloth);
+    final brightness = Theme.of(context).brightness;
+    final binding = _binding = Binding(
+      cloth: clothColor(_colors?.main, seed, brightness),
+      accent: clothAccent(_colors?.accent, brightness),
+      style: BindingStyle.values[(seed >> 8) % BindingStyle.values.length],
+      art: _colors ?? const CoverColors(),
+    );
+    void pull() => widget.shelf._pull(_path);
     return Visibility(
       visible: widget.shelf._out != _path,
       maintainState: true,
@@ -197,7 +230,7 @@ class _SpineState extends State<_Spine> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              BookSpine(title: name, cloth: cloth, newChapters: book.newChapters),
+              BookSpine(book: book, binding: binding),
               Material(
                 type: MaterialType.transparency,
                 child: InkWell(onTap: pull),
@@ -210,73 +243,134 @@ class _SpineState extends State<_Spine> {
   }
 }
 
-/// The spine of a clothbound book: two rules and the title running down it.
-class BookSpine extends StatelessWidget {
-  const BookSpine({super.key, required this.title, required this.cloth, this.newChapters = 0});
-  final String title;
+/// How a spine is decorated around its title.
+enum BindingStyle {
+  /// A thin line at each end.
+  ruled,
+
+  /// A broad band at each end.
+  banded,
+
+  /// The title on a pasted paper label.
+  labelled,
+}
+
+/// What a book is bound in.
+class Binding {
+  const Binding({required this.cloth, required this.accent, required this.style, required this.art});
   final Color cloth;
-  final int newChapters;
+  final Color accent;
+  final BindingStyle style;
+
+  /// Says which part of the cover to show.
+  final CoverColors art;
+}
+
+/// The spine of a clothbound book: a piece of its cover at the top, like the
+/// picture on a manga volume's spine, and the title running down the cloth.
+class BookSpine extends StatelessWidget {
+  const BookSpine({super.key, required this.book, required this.binding});
+  final ShelfBook book;
+  final Binding binding;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final rule = Container(height: 1, color: clothInk.withValues(alpha: 0.5));
-    return DecoratedBox(
-      decoration: BoxDecoration(color: cloth, borderRadius: BorderRadius.circular(2)),
+    final Binding(:cloth, :accent, :style) = binding;
+    final labelled = style == BindingStyle.labelled;
+    final (paper, ink) = clothLabel(cloth, accent, theme.brightness);
+    final name = book.series.name;
+    // Long titles in smaller letters, on three lines if the book is thick enough.
+    final long = name.length > 18;
+    final lines = long && spineWidth(book.series.chapterPaths.length) >= 44 ? 3 : 2;
+
+    Widget title = RotatedBox(
+      quarterTurns: 1,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+        child: Center(
+          // The spine can't grow with the text.
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.15,
+            child: Text(
+              name,
+              maxLines: lines,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: labelled ? ink : clothInk,
+                fontSize: long ? 11.5 : 13,
+                height: 1.12,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    if (labelled) {
+      title = Padding(
+        padding: const EdgeInsets.fromLTRB(3, 5, 3, 0),
+        child: DecoratedBox(
+          decoration: BoxDecoration(color: paper, borderRadius: BorderRadius.circular(1.5)),
+          child: title,
+        ),
+      );
+    }
+    final end = switch (style) {
+      BindingStyle.ruled => Container(height: 1, color: accent),
+      BindingStyle.banded => Container(height: 6, color: accent),
+      BindingStyle.labelled => const SizedBox.shrink(),
+    };
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(2),
       child: DecoratedBox(
+        position: DecorationPosition.foreground,
         // Light from the left over a slightly rounded back.
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(2),
-          gradient: const LinearGradient(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
             colors: [Color(0x1A000000), Color(0x1FFFFFFF), Color(0x00FFFFFF), Color(0x33000000)],
             stops: [0, 0.2, 0.55, 1],
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const SizedBox(height: 9),
-            rule,
-            Expanded(
-              child: RotatedBox(
-                quarterTurns: 1,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                  child: Center(
-                    // The spine can't grow with the text.
-                    child: MediaQuery.withClampedTextScaling(
-                      maxScaleFactor: 1.15,
-                      child: Text(
-                        title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: theme.textTheme.titleMedium?.copyWith(color: clothInk, fontSize: 13, height: 1.15),
+        child: ColoredBox(
+          color: cloth,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AspectRatio(
+                aspectRatio: 1,
+                child: Cover(
+                  cover: book.cover,
+                  alignment: binding.art.alignment(1),
+                  cacheWidth: 180,
+                  placeholder: const ColoredBox(color: Color(0x1A000000)),
+                ),
+              ),
+              Container(height: 2, color: accent),
+              if (!labelled) const SizedBox(height: 3),
+              Expanded(child: title),
+              if (book.newChapters > 0)
+                Container(
+                  color: theme.colorScheme.tertiaryContainer,
+                  margin: const EdgeInsets.only(top: 4),
+                  padding: const EdgeInsets.symmetric(vertical: 2),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      '+${book.newChapters}',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onTertiaryContainer,
+                        fontWeight: FontWeight.bold,
                       ),
                     ),
                   ),
-                ),
-              ),
-            ),
-            if (newChapters > 0)
-              Container(
-                color: theme.colorScheme.tertiaryContainer,
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    '+$newChapters',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: theme.colorScheme.onTertiaryContainer,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              )
-            else
-              rule,
-            const SizedBox(height: 9),
-          ],
+                )
+              else
+                end,
+              const SizedBox(height: 7),
+            ],
+          ),
         ),
       ),
     );

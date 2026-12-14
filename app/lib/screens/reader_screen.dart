@@ -104,7 +104,7 @@ ImageProvider _fittedImage(Uint8List bytes, Size max) => ResizeImage(
 ImageProvider _widthImage(Uint8List bytes, int width) =>
     ResizeImage(MemoryImage(bytes), width: width, allowUpscaling: false);
 
-enum _ReaderToggle { spreads, doubleTapZoom }
+enum _ReaderToggle { spreads, doubleTapZoom, cover }
 
 IconData _modeIcon(ReadingMode m) => switch (m) {
       ReadingMode.rightToLeft => Icons.keyboard_double_arrow_left,
@@ -520,6 +520,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
     setState(() => _openChapter(index, atEnd ? target.pages.length - 1 : 0));
     _toast(target.displayTitle);
+  }
+
+  Future<void> _useAsCover() async {
+    final page = _page;
+    await widget.store.setCover(widget.series.path, (path: _info.path, page: _info.pages[page]));
+    if (mounted) _toast('Page ${page + 1} is now the cover');
   }
 
   void _toast(String text) {
@@ -964,6 +970,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     PageFit f => _setFit(f),
                     _ReaderToggle.spreads => _setSpreads(!_spreads),
                     _ReaderToggle.doubleTapZoom => _setDoubleTapZoom(!widget.store.doubleTapZoom),
+                    _ReaderToggle.cover => _useAsCover(),
                     _ => null,
                   },
                   itemBuilder: (_) => [
@@ -993,6 +1000,17 @@ class _ReaderScreenState extends State<ReaderScreen> {
                         child: const Text('Double-tap to zoom'),
                       ),
                     ],
+                    const PopupMenuDivider(),
+                    const PopupMenuItem(
+                      value: _ReaderToggle.cover,
+                      child: Row(
+                        children: [
+                          Icon(Icons.image_outlined),
+                          SizedBox(width: 12),
+                          Flexible(child: Text('Use this page as cover')),
+                        ],
+                      ),
+                    ),
                   ],
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
