@@ -967,4 +967,102 @@ void main() {
     // Without size checks it would pair 2–3 and 4–5.
     expect(labels, ['2 / 5', '3 / 5', '4–5 / 5']);
   });
+
+  testWidgets('reader: swipe down shows the controls, swipe up hides them, sideways still turns pages', (tester) async {
+    final store = await phone(tester);
+    final ch1 = p.join(root.path, 'Moon Story', 'Moon Story - c0001.cbz');
+    await tester.pumpWidget(MangaReaderApp(store: store));
+    await settle(tester);
+    await tester.tap(find.text('Moon Story'));
+    await settle(tester);
+    await tester.tap(find.text('Ch. 1 - Arrival'));
+    await settle(tester);
+    final pages = find.byType(PageView);
+    expect(find.text('1 / 3'), findsNothing);
+
+    await tester.drag(pages, const Offset(0, 200));
+    await settle(tester);
+    expect(find.text('1 / 3'), findsOneWidget);
+    expect(store.savedPage(ch1), 0); // the page stays put
+
+    // A short wobble does nothing.
+    await tester.drag(pages, const Offset(0, -30));
+    await settle(tester);
+    expect(find.text('1 / 3'), findsOneWidget);
+
+    await tester.drag(pages, const Offset(0, -200));
+    await settle(tester);
+    expect(find.text('1 / 3'), findsNothing);
+
+    // Manga: swiping to the right goes forward, and doesn't show the controls.
+    await tester.drag(pages, const Offset(300, 20));
+    await settle(tester);
+    expect(store.savedPage(ch1), 1);
+    expect(find.text('2 / 3'), findsNothing);
+  });
+
+  testWidgets('vertical mode: scrolling back with a finger shows the controls, scrolling on hides them', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({'libraryPath': root.path, 'readingMode': 'vertical'});
+    final store = await AppStore.load();
+    await tester.pumpWidget(MangaReaderApp(store: store));
+    await settle(tester);
+    await tester.tap(find.text('Moon Story'));
+    await settle(tester);
+    await tester.tap(find.text('Ch. 1 - Arrival'));
+    await settle(tester);
+    final list = find.byType(CustomScrollView);
+    String label() => find.textContaining(' / 3').evaluate().isEmpty ? 'hidden' : 'shown';
+
+    await tester.drag(list, const Offset(0, -300));
+    await settle(tester);
+    expect(label(), 'hidden');
+    await tester.drag(list, const Offset(0, 150));
+    await settle(tester);
+    expect(label(), 'shown');
+    await tester.drag(list, const Offset(0, -150));
+    await settle(tester);
+    expect(label(), 'hidden');
+
+    // The keyboard scrolls without bringing them up.
+    await tester.drag(list, const Offset(0, -300));
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await settle(tester);
+    expect(label(), 'hidden');
+  });
+
+  testWidgets('left-handed: reader buttons, Continue and back to top move to the left', (tester) async {
+    final store = await phone(tester);
+    await tester.pumpWidget(MangaReaderApp(store: store));
+    await settle(tester);
+    await tester.tap(find.text('Moon Story'));
+    await settle(tester);
+    final width = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+    expect(tester.getCenter(find.ancestor(of: find.byIcon(Icons.play_arrow), matching: find.byType(FloatingActionButton))).dx, greaterThan(width / 2));
+
+    await tester.tap(find.text('Ch. 1 - Arrival'));
+    await settle(tester);
+    await tester.drag(find.byType(PageView), const Offset(0, 200));
+    await settle(tester);
+    final menu = find.byTooltip('Reading mode');
+    expect(tester.getCenter(menu).dx, greaterThan(width / 2));
+    // Everything sits at the bottom, in reach of a thumb.
+    expect(tester.getCenter(menu).dy, greaterThan(tester.view.physicalSize.height / tester.view.devicePixelRatio / 2));
+    expect(tester.getCenter(find.byType(BackButton)).dx, lessThan(width / 2));
+
+    await tester.tap(menu);
+    await pumpAnimations(tester);
+    await tester.tap(find.widgetWithText(CheckedPopupMenuItem<Object>, 'Left-handed controls'));
+    await pumpAnimations(tester);
+    expect(store.leftHanded, isTrue);
+    expect(tester.getCenter(menu).dx, lessThan(width / 2));
+    expect(tester.getCenter(find.byType(BackButton)).dx, greaterThan(width / 2));
+
+    await tester.pageBack();
+    await settle(tester);
+    expect(tester.getCenter(find.ancestor(of: find.byIcon(Icons.play_arrow), matching: find.byType(FloatingActionButton))).dx, lessThan(width / 2));
+  });
 }

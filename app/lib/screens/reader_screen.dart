@@ -51,7 +51,10 @@ List<List<int>> spreadLayout(int pages, {Set<int> wide = const {}}) {
 ///     tap top/bottom third -> scroll up/down by most of a screen
 ///     scroll freely; chapter links at the start and end of each chapter
 ///
-///   Both: tap the middle to show/hide controls.
+///   Both: tap the middle to show/hide controls, or swipe down to show them
+///   and up to hide them (in a scrolling view: scroll back / on by a finger).
+///   The controls sit together at the bottom, in reach of one thumb, mirrored
+///   for left-handed use.
 ///   Keyboard: arrows, PageUp/PageDown, Space, media next/previous, Enter,
 ///   Esc, F11 (full screen, desktop). Android: volume down/up turn pages.
 class ReaderScreen extends StatefulWidget {
@@ -104,7 +107,7 @@ ImageProvider _fittedImage(Uint8List bytes, Size max) => ResizeImage(
 ImageProvider _widthImage(Uint8List bytes, int width) =>
     ResizeImage(MemoryImage(bytes), width: width, allowUpscaling: false);
 
-enum _ReaderToggle { spreads, doubleTapZoom, cover }
+enum _ReaderToggle { spreads, doubleTapZoom, leftHanded, cover }
 
 IconData _modeIcon(ReadingMode m) => switch (m) {
       ReadingMode.rightToLeft => Icons.keyboard_double_arrow_left,
@@ -171,6 +174,18 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// changes chapter.
   double _swipe = 0;
   static const _swipeThreshold = 40.0;
+
+  /// How far a finger has to move up or down to show or hide the controls.
+  static const _uiSwipeDistance = 60.0;
+
+  /// Paged fit-to-screen pages: where the one finger on the screen went down,
+  /// or null once a second finger (a pinch) joins.
+  Offset? _uiSwipeStart;
+  int _pointers = 0;
+
+  /// Scrolling views (vertical mode, fit-width pages): how far the current
+  /// touch drag has scrolled, back (negative) or on.
+  double _uiDrag = 0;
 
   CbzInfo get _info => widget.chapters[_chapter];
   int get _count => _info.pages.length;
@@ -405,6 +420,12 @@ class _ReaderScreenState extends State<ReaderScreen> {
     _focus.requestFocus();
   }
 
+  Future<void> _setLeftHanded(bool on) async {
+    await widget.store.setLeftHanded(on);
+    if (mounted) setState(() {});
+    _focus.requestFocus();
+  }
+
   Future<void> _toggleFullScreen() async {
     if (!_isDesktop) return;
     final on = !_fullScreen;
@@ -579,6 +600,58 @@ class _ReaderScreenState extends State<ReaderScreen> {
     }
   }
 
+  void _setUi(bool show) {
+    if (show != _showUi) setState(() => _showUi = show);
+  }
+
+  /// Paged pages that don't scroll up and down themselves: fit to screen, or
+  /// spreads. Fit-width pages scroll, so they go through [_trackUiDrag].
+  bool get _swipesShowUi => _spreadShown || _fit != PageFit.width;
+
+  void _onPointerDown(PointerDownEvent e) {
+    _pointers++;
+    _uiSwipeStart = _pointers == 1 ? e.position : null;
+  }
+
+  /// One finger lifting after moving mostly up or down on a fitted page:
+  /// down shows the controls, up hides them. A sideways swipe turns the page.
+  void _onPointerUp(PointerUpEvent e) {
+    _pointers = math.max(0, _pointers - 1);
+    final start = _uiSwipeStart;
+    _uiSwipeStart = null;
+    if (start == null || _pointers > 0 || _zoomed || !_swipesShowUi) return;
+    final d = e.position - start;
+    if (d.dy.abs() < _uiSwipeDistance || d.dy.abs() < d.dx.abs() * 2) return;
+    _setUi(d.dy > 0);
+  }
+
+  void _onPointerCancel(PointerCancelEvent e) {
+    _pointers = math.max(0, _pointers - 1);
+    _uiSwipeStart = null;
+  }
+
+  /// Scrolling views: a finger scrolling back (pulling down) shows the
+  /// controls, scrolling on hides them, like a browser's toolbar. Only touch
+  /// drags count: taps, keys and the slider scroll without changing them.
+  void _trackUiDrag(ScrollNotification n) {
+    if (n is ScrollStartNotification) {
+      _uiDrag = 0;
+      return;
+    }
+    final (drag, delta) = switch (n) {
+      ScrollUpdateNotification() => (n.dragDetails, n.scrollDelta ?? 0),
+      // Pulling down past the top of a page or chapter.
+      OverscrollNotification() => (n.dragDetails, n.overscroll),
+      _ => (null, 0.0),
+    };
+    if (!_isTouch(drag)) return;
+    _uiDrag += delta;
+    if (_uiDrag.abs() >= _uiSwipeDistance) {
+      _setUi(_uiDrag < 0);
+      _uiDrag = 0;
+    }
+  }
+
   KeyEventResult _onKey(FocusNode node, KeyEvent event) {
     final action = _keyAction(event.logicalKey);
     if (action == null) return KeyEventResult.ignored;
@@ -625,7 +698,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
     if (_count == 0) {
       body = Center(child: Text(_info.error ?? 'No pages', style: const TextStyle(color: readerInkSoft)));
     } else {
-      body = _vertical ? _verticalView() : _pagedView();
+      body = _vertical
+          ? _verticalView()
+          // Swipes on a fitted page are read from the raw pointers, outside
+          // the gesture arena, so the page view's drag and zooming work as before.
+          : Listener(
+              onPointerDown: _onPointerDown,
+              onPointerUp: _onPointerUp,
+              onPointerCancel: _onPointerCancel,
+              child: _pagedView(),
+            );
     }
     return Theme(
       data: duskTheme,
@@ -710,7 +792,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
   /// Swiping on past the last or first page changes chapter, like tapping
   /// there does. It happens on letting go, so swiping back cancels it.
   bool _onPagedScroll(ScrollNotification n) {
-    if (n.depth != 0) return false; // a fit-width page scrolling down
+    if (n.depth != 0) {
+      // A fit-width page scrolling up or down.
+      if (n.metrics.axis == Axis.vertical) _trackUiDrag(n);
+      return false;
+    }
     if (n is OverscrollNotification && _isTouch(n.dragDetails)) {
       _swipe += n.overscroll;
     } else if (n is ScrollStartNotification || n is ScrollUpdateNotification) {
@@ -790,6 +876,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
 
   bool _onVerticalScroll(ScrollNotification n) {
     if (n.depth != 0) return false;
+    _trackUiDrag(n);
     if (n is ScrollUpdateNotification || n is ScrollEndNotification) _updateVisiblePage();
     if (n is OverscrollNotification && n.overscroll > 0 && _isTouch(n.dragDetails)) {
       _addPull(n.overscroll);
@@ -914,121 +1001,50 @@ class _ReaderScreenState extends State<ReaderScreen> {
     );
   }
 
+  /// The controls, all in one panel at the bottom where a thumb reaches them.
+  /// Left-handed, the buttons swap sides so the menu is under the left thumb.
   List<Widget> _overlay(BuildContext context) {
     final hasPrev = _chapter > 0, hasNext = _chapter < widget.chapters.length - 1;
     final marked = widget.store.isBookmarked(widget.series.path, _info.key);
-    return [
-      Positioned(
-        top: 0,
-        left: 0,
-        right: 0,
-        child: Material(
-          color: readerBar,
-          child: SafeArea(
-            bottom: false,
-            child: Row(
-              children: [
-                const BackButton(color: readerInk),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(widget.series.name,
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: readerInkSoft, fontSize: 12)),
-                      Text(_info.displayTitle,
-                          maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: readerInk, fontSize: 16)),
-                    ],
-                  ),
-                ),
-                IconButton(
-                  tooltip: marked ? 'Remove bookmark' : 'Bookmark this chapter',
-                  color: readerInk,
-                  icon: Icon(marked ? Icons.bookmark : Icons.bookmark_border),
-                  onPressed: () async {
-                    final added = await widget.store.toggleBookmark(widget.series.path, _info.key);
-                    if (!mounted) return;
-                    setState(() {});
-                    _toast(added ? 'Bookmarked ${_info.displayTitle}' : 'Bookmark removed');
-                    _focus.requestFocus();
-                  },
-                ),
-                if (_isDesktop)
-                  IconButton(
-                    tooltip: _fullScreen ? 'Exit full screen (F11)' : 'Full screen (F11)',
-                    color: readerInk,
-                    icon: Icon(_fullScreen ? Icons.fullscreen_exit : Icons.fullscreen),
-                    onPressed: () {
-                      _toggleFullScreen();
-                      _focus.requestFocus();
-                    },
-                  ),
-                PopupMenuButton<Object>(
-                  tooltip: 'Reading mode',
-                  initialValue: _mode,
-                  onSelected: (choice) => switch (choice) {
-                    ReadingMode m => _setMode(m),
-                    PageFit f => _setFit(f),
-                    _ReaderToggle.spreads => _setSpreads(!_spreads),
-                    _ReaderToggle.doubleTapZoom => _setDoubleTapZoom(!widget.store.doubleTapZoom),
-                    _ReaderToggle.cover => _useAsCover(),
-                    _ => null,
-                  },
-                  itemBuilder: (_) => [
-                    for (final m in ReadingMode.values)
-                      PopupMenuItem(
-                        value: m,
-                        child: Row(children: [Icon(_modeIcon(m)), const SizedBox(width: 12), Text(m.label)]),
-                      ),
-                    // Page options only apply to the paged modes.
-                    if (!_vertical) ...[
-                      const PopupMenuDivider(),
-                      for (final f in PageFit.values)
-                        CheckedPopupMenuItem(
-                          value: f,
-                          checked: f == _fit,
-                          enabled: !_spreadShown, // spreads always fit the screen
-                          child: Text(f.label),
-                        ),
-                      CheckedPopupMenuItem(
-                        value: _ReaderToggle.spreads,
-                        checked: _spreads,
-                        child: const Text('Two-page spreads (wide or unfolded)'),
-                      ),
-                      CheckedPopupMenuItem(
-                        value: _ReaderToggle.doubleTapZoom,
-                        checked: widget.store.doubleTapZoom,
-                        child: const Text('Double-tap to zoom'),
-                      ),
-                    ],
-                    const PopupMenuDivider(),
-                    const PopupMenuItem(
-                      value: _ReaderToggle.cover,
-                      child: Row(
-                        children: [
-                          Icon(Icons.image_outlined),
-                          SizedBox(width: 12),
-                          Flexible(child: Text('Use this page as cover')),
-                        ],
-                      ),
-                    ),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(_modeIcon(_mode), color: readerInk),
-                        const SizedBox(width: 6),
-                        Text(_mode.label, style: const TextStyle(color: readerInk)),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+    final left = widget.store.leftHanded;
+    final actions = <Widget>[
+      const BackButton(color: readerInk),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: left ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+          children: [
+            Text(widget.series.name,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: readerInkSoft, fontSize: 12)),
+            Text(_info.displayTitle,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: readerInk, fontSize: 16)),
+          ],
         ),
       ),
+      if (_isDesktop)
+        IconButton(
+          tooltip: _fullScreen ? 'Exit full screen (F11)' : 'Full screen (F11)',
+          color: readerInk,
+          icon: Icon(_fullScreen ? Icons.fullscreen_exit : Icons.fullscreen),
+          onPressed: () {
+            _toggleFullScreen();
+            _focus.requestFocus();
+          },
+        ),
+      IconButton(
+        tooltip: marked ? 'Remove bookmark' : 'Bookmark this chapter',
+        color: readerInk,
+        icon: Icon(marked ? Icons.bookmark : Icons.bookmark_border),
+        onPressed: () async {
+          final added = await widget.store.toggleBookmark(widget.series.path, _info.key);
+          if (!mounted) return;
+          setState(() {});
+          _toast(added ? 'Bookmarked ${_info.displayTitle}' : 'Bookmark removed');
+          _focus.requestFocus();
+        },
+      ),
+      _optionsMenu(),
+    ];
+    return [
       Positioned(
         bottom: 0,
         left: 0,
@@ -1039,39 +1055,46 @@ class _ReaderScreenState extends State<ReaderScreen> {
             top: false,
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-              child: Directionality(
-                // The slider runs the same way the pages do.
-                textDirection: _rtl ? TextDirection.rtl : TextDirection.ltr,
-                child: Row(
-                  children: [
-                    IconButton(
-                      tooltip: 'Previous chapter',
-                      color: readerInk,
-                      onPressed: hasPrev ? () => _switchChapter(_chapter - 1, atEnd: false) : null,
-                      icon: const Icon(Icons.skip_previous),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(children: left ? actions.reversed.toList() : actions),
+                  Directionality(
+                    // The slider runs the same way the pages do.
+                    textDirection: _rtl ? TextDirection.rtl : TextDirection.ltr,
+                    child: Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Previous chapter',
+                          color: readerInk,
+                          onPressed: hasPrev ? () => _switchChapter(_chapter - 1, atEnd: false) : null,
+                          icon: const Icon(Icons.skip_previous),
+                        ),
+                        Expanded(
+                          child: _count > 1
+                              ? Slider(
+                                  value: _page.toDouble(),
+                                  max: (_count - 1).toDouble(),
+                                  divisions: _count - 1,
+                                  label: '${_page + 1}',
+                                  onChanged: (v) => _jumpTo(v.round()),
+                                  onChangeEnd: (_) => _focus.requestFocus(),
+                                )
+                              : const SizedBox(height: 48),
+                        ),
+                        // Left to right even inside the right-to-left bar, or "1 / 39" reads "39 / 1".
+                        Text('${_pageLabel()} / $_count',
+                            textDirection: TextDirection.ltr, style: const TextStyle(color: readerInk)),
+                        IconButton(
+                          tooltip: 'Next chapter',
+                          color: readerInk,
+                          onPressed: hasNext ? () => _switchChapter(_chapter + 1, atEnd: false) : null,
+                          icon: const Icon(Icons.skip_next),
+                        ),
+                      ],
                     ),
-                    Expanded(
-                      child: _count > 1
-                          ? Slider(
-                              value: _page.toDouble(),
-                              max: (_count - 1).toDouble(),
-                              divisions: _count - 1,
-                              label: '${_page + 1}',
-                              onChanged: (v) => _jumpTo(v.round()),
-                              onChangeEnd: (_) => _focus.requestFocus(),
-                            )
-                          : const SizedBox(height: 48),
-                    ),
-                    // Left to right even inside the right-to-left bar, or "1 / 39" reads "39 / 1".
-                    Text('${_pageLabel()} / $_count', textDirection: TextDirection.ltr, style: const TextStyle(color: readerInk)),
-                    IconButton(
-                      tooltip: 'Next chapter',
-                      color: readerInk,
-                      onPressed: hasNext ? () => _switchChapter(_chapter + 1, atEnd: false) : null,
-                      icon: const Icon(Icons.skip_next),
-                    ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -1079,6 +1102,75 @@ class _ReaderScreenState extends State<ReaderScreen> {
       ),
     ];
   }
+
+  Widget _optionsMenu() => PopupMenuButton<Object>(
+        tooltip: 'Reading mode',
+        initialValue: _mode,
+        onSelected: (choice) => switch (choice) {
+          ReadingMode m => _setMode(m),
+          PageFit f => _setFit(f),
+          _ReaderToggle.spreads => _setSpreads(!_spreads),
+          _ReaderToggle.doubleTapZoom => _setDoubleTapZoom(!widget.store.doubleTapZoom),
+          _ReaderToggle.leftHanded => _setLeftHanded(!widget.store.leftHanded),
+          _ReaderToggle.cover => _useAsCover(),
+          _ => null,
+        },
+        itemBuilder: (_) => [
+          for (final m in ReadingMode.values)
+            PopupMenuItem(
+              value: m,
+              child: Row(children: [Icon(_modeIcon(m)), const SizedBox(width: 12), Text(m.label)]),
+            ),
+          // Page options only apply to the paged modes.
+          if (!_vertical) ...[
+            const PopupMenuDivider(),
+            for (final f in PageFit.values)
+              CheckedPopupMenuItem(
+                value: f,
+                checked: f == _fit,
+                enabled: !_spreadShown, // spreads always fit the screen
+                child: Text(f.label),
+              ),
+            CheckedPopupMenuItem(
+              value: _ReaderToggle.spreads,
+              checked: _spreads,
+              child: const Text('Two-page spreads (wide or unfolded)'),
+            ),
+            CheckedPopupMenuItem(
+              value: _ReaderToggle.doubleTapZoom,
+              checked: widget.store.doubleTapZoom,
+              child: const Text('Double-tap to zoom'),
+            ),
+          ],
+          const PopupMenuDivider(),
+          CheckedPopupMenuItem(
+            value: _ReaderToggle.leftHanded,
+            checked: widget.store.leftHanded,
+            child: const Text('Left-handed controls'),
+          ),
+          const PopupMenuItem(
+            value: _ReaderToggle.cover,
+            child: Row(
+              children: [
+                Icon(Icons.image_outlined),
+                SizedBox(width: 12),
+                Flexible(child: Text('Use this page as cover')),
+              ],
+            ),
+          ),
+        ],
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(_modeIcon(_mode), color: readerInk),
+              const SizedBox(width: 6),
+              Text(_mode.label, style: const TextStyle(color: readerInk)),
+            ],
+          ),
+        ),
+      );
 }
 
 /// One page in vertical mode: full width, natural height.

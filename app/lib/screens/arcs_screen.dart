@@ -98,6 +98,7 @@ class _ArcsScreenState extends State<ArcsScreen> {
     final order = [for (var i = 0; i < _arcs.length; i++) i]
       ..sort((a, b) => (_arcs[a].range(_chapters)?.$1 ?? 1 << 30).compareTo(_arcs[b].range(_chapters)?.$1 ?? 1 << 30));
     return Scaffold(
+      floatingActionButtonLocation: widget.store.leftHanded ? FloatingActionButtonLocation.startFloat : null,
       appBar: AppBar(
         title: Text('Arcs · ${widget.series.name}'),
         actions: [

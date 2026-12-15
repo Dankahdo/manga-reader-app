@@ -204,6 +204,7 @@ class _SeriesScreenState extends State<SeriesScreen> {
           ];
 
     return Scaffold(
+      floatingActionButtonLocation: _store.leftHanded ? FloatingActionButtonLocation.startFloat : null,
       appBar: AppBar(
         title: Text(_series.name),
         actions: [
@@ -395,7 +396,8 @@ class _SeriesScreenState extends State<SeriesScreen> {
         return ScrollToTop(
           controller: _scroll!,
           // Above the Continue button.
-          padding: const EdgeInsets.only(right: 16, bottom: 84),
+          padding: const EdgeInsets.only(left: 16, right: 16, bottom: 84),
+          left: _store.leftHanded,
           child: _chapterList(chapters, lastIndex, marks, arcs, segments, grid),
         );
       },

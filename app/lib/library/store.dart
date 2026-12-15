@@ -126,6 +126,11 @@ class AppStore {
   bool get keepScreenOn => _prefs.getBool('keepScreenOn') ?? true;
   Future<void> setKeepScreenOn(bool value) => _prefs.setBool('keepScreenOn', value);
 
+  /// Puts the controls a thumb reaches for (the reader's buttons, Continue,
+  /// back to top) on the left, for holding the device in the left hand.
+  bool get leftHanded => _prefs.getBool('leftHanded') ?? false;
+  Future<void> setLeftHanded(bool value) => _prefs.setBool('leftHanded', value);
+
   /// Paged modes: double-tap a page to zoom in.
   bool get doubleTapZoom => _prefs.getBool('doubleTapZoom') ?? true;
   Future<void> setDoubleTapZoom(bool value) => _prefs.setBool('doubleTapZoom', value);

@@ -374,6 +374,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 case _LibraryAction.keepScreenOn:
                   await widget.store.setKeepScreenOn(!widget.store.keepScreenOn);
                   setState(() {});
+                case _LibraryAction.leftHanded:
+                  await widget.store.setLeftHanded(!widget.store.leftHanded);
+                  setState(() {});
                 case _LibraryAction.backup:
                   await _backup();
                 case _LibraryAction.restore:
@@ -396,6 +399,11 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 value: _LibraryAction.keepScreenOn,
                 checked: widget.store.keepScreenOn,
                 child: const Text('Keep screen on while reading'),
+              ),
+              CheckedPopupMenuItem(
+                value: _LibraryAction.leftHanded,
+                checked: widget.store.leftHanded,
+                child: const Text('Left-handed controls'),
               ),
               const PopupMenuDivider(),
               const PopupMenuItem(
@@ -490,6 +498,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ..sort((a, b) => (store.readAt(b.path) ?? 0).compareTo(store.readAt(a.path) ?? 0)));
 
     return ScrollToTop(
+      left: store.leftHanded,
       controller: _scroll,
       child: RefreshIndicator(
         onRefresh: _reload,
@@ -621,7 +630,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
 /// A single file may hold many chapters; its count is only known once opened.
 String _length(Series s) => s.chapterPaths.length == 1 ? 'Single file' : '${s.chapterPaths.length} chapters';
 
-enum _LibraryAction { appearance, keepScreenOn, backup, restore, autoBackup }
+enum _LibraryAction { appearance, keepScreenOn, leftHanded, backup, restore, autoBackup }
 
 enum _AutoBackupChoice { pick, now, off }
 

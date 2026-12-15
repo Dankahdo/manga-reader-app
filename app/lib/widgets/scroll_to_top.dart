@@ -8,15 +8,19 @@ class ScrollToTop extends StatefulWidget {
     required this.controller,
     required this.child,
     this.padding = const EdgeInsets.all(16),
+    this.left = false,
   });
 
   /// The scroll view's controller.
   final ScrollController controller;
   final Widget child;
 
-  /// Space between the button and the bottom right corner, e.g. to sit
-  /// above a floating action button.
+  /// Space between the button and its bottom corner, e.g. to sit above a
+  /// floating action button.
   final EdgeInsets padding;
+
+  /// In the bottom left corner instead of the right, for left-handed use.
+  final bool left;
 
   @override
   State<ScrollToTop> createState() => _ScrollToTopState();
@@ -72,7 +76,8 @@ class _ScrollToTopState extends State<ScrollToTop> {
       children: [
         widget.child,
         Positioned(
-          right: widget.padding.right,
+          left: widget.left ? widget.padding.left : null,
+          right: widget.left ? null : widget.padding.right,
           bottom: widget.padding.bottom,
           child: IgnorePointer(
             ignoring: !_visible,
