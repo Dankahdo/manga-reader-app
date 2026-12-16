@@ -654,8 +654,15 @@ void main() {
     final store = await phone(tester);
     await tester.pumpWidget(MangaReaderApp(store: store));
     await settle(tester);
-    final picture = find.descendant(of: find.byType(Seaside), matching: find.image(const AssetImage(Seaside.asset)));
+    // Decoded at the width it is shown (432 points x 2.5), not its full 1400.
+    final picture = find.descendant(
+      of: find.byType(Seaside),
+      matching: find.byWidgetPredicate(
+        (w) => w is Image && w.image is ResizeImage && (w.image as ResizeImage).imageProvider == const AssetImage(Seaside.asset),
+      ),
+    );
     expect(picture, findsOneWidget);
+    expect((tester.widget<Image>(picture).image as ResizeImage).width, 1080);
 
     final scroll = tester.widget<CustomScrollView>(find.byType(CustomScrollView)).controller!;
     scroll.jumpTo(scroll.position.maxScrollExtent);
@@ -1064,5 +1071,28 @@ void main() {
     await tester.pageBack();
     await settle(tester);
     expect(tester.getCenter(find.ancestor(of: find.byIcon(Icons.play_arrow), matching: find.byType(FloatingActionButton))).dx, lessThan(width / 2));
+  });
+
+  testWidgets('series: Continue after finishing a chapter opens the next one at its start', (tester) async {
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 2.5;
+    addTearDown(tester.view.reset);
+    final moon = p.join(root.path, 'Moon Story');
+    final ch1 = p.join(moon, 'Moon Story - c0001.cbz'), ch2 = p.join(moon, 'Moon Story - c0002.cbz');
+    SharedPreferences.setMockInitialValues({
+      'libraryPath': root.path,
+      'last:$moon': ch1,
+      'page:$ch1': 2,
+      'pages:$ch1': 3, // read to the end
+    });
+    final store = await AppStore.load();
+    await tester.pumpWidget(MangaReaderApp(store: store));
+    await settle(tester);
+    await tester.tap(find.text('Moon Story').last);
+    await settle(tester);
+    await tester.tap(find.text('Continue'));
+    await settle(tester);
+    expect(store.lastChapter(moon), ch2);
+    expect(store.savedPage(ch2), 0);
   });
 }

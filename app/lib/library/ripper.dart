@@ -173,8 +173,12 @@ class RipperClient {
       'rtl': source.rtl,
       'source': {'url': source.url, 'lang': source.lang},
     });
-    final req = await _http.getUrl(_base.resolve('api/jobs/${r['jobId']}/events'));
-    final res = await req.close();
+    final HttpClientResponse res;
+    try {
+      res = await (await _http.getUrl(_base.resolve('api/jobs/${r['jobId']}/events'))).close();
+    } on SocketException {
+      throw RipperException('Lost the connection to cbz-ripper.');
+    }
     // Server-sent events: "data: {json}" lines, one blank line between events.
     await for (final line in res.transform(utf8.decoder).transform(const LineSplitter())) {
       if (!line.startsWith('data:')) continue;

@@ -212,6 +212,18 @@ just words
       expect(store.pageFit('s'), PageFit.width);
       expect(store.spreads('s'), isFalse);
     });
+
+    test('saving the same page again changes nothing', () async {
+      SharedPreferences.setMockInitialValues({});
+      final store = await AppStore.load();
+      await store.savePage('c1', 3, 10);
+      await store.savePage('c1', 3, 10);
+      await store.savePage('c1', 4, 10);
+      expect((store.savedPage('c1'), store.savedPageCount('c1')), (4, 10));
+      expect(store.isFinished('c1'), isFalse);
+      await store.savePage('c1', 9, 10);
+      expect(store.isFinished('c1'), isTrue);
+    });
   });
 
   test('theme: text is readable on every surface, day and dusk', () {
@@ -388,6 +400,10 @@ just words
     expect(findChapter(chapters, ' 2.5 '), 2);
     expect(findChapter(chapters, 'ch 1'), 0);
     expect(findChapter(chapters, '#2'), 1);
+    // The prefix's dot is optional, and never eats a digit.
+    expect(findChapter(chapters, 'ch2.5'), 2);
+    expect(findChapter(chapters, 'Ch. 2'), 1);
+    expect(findChapter(chapters, 'chapter  2'), 1);
     expect(findChapter(chapters, '4'), 3); // no number: its position
     expect(findChapter(chapters, '9'), isNull);
     expect(findChapter(chapters, 'abc'), isNull);

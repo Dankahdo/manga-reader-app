@@ -270,9 +270,11 @@ class AppStore {
     }
   }
 
+  /// Called on every page turn, so it writes only what changed: on Windows
+  /// every write rewrites the whole settings file.
   Future<void> savePage(String chapterPath, int page, int pageCount) async {
-    await _prefs.setInt('page:$chapterPath', page);
-    await _prefs.setInt('pages:$chapterPath', pageCount);
+    if (savedPage(chapterPath) != page) await _prefs.setInt('page:$chapterPath', page);
+    if (savedPageCount(chapterPath) != pageCount) await _prefs.setInt('pages:$chapterPath', pageCount);
   }
 
   /// Marks a chapter as read to its last page.

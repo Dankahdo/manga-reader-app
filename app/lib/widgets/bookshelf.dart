@@ -190,7 +190,8 @@ class _SpineState extends State<_Spine> {
   Future<void> _loadColors() async {
     final cover = widget.book.cover;
     final colors = await CoverCache.colors(cover);
-    if (!mounted || cover != widget.book.cover) return;
+    // Already drawn with them (known when the spine was made): nothing to redo.
+    if (!mounted || cover != widget.book.cover || identical(colors, _colors)) return;
     setState(() => _colors = colors);
     WidgetsBinding.instance.addPostFrameCallback((_) => widget.shelf._restyled.value++);
   }

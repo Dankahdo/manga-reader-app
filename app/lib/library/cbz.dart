@@ -119,7 +119,7 @@ String chapterLabel(CbzInfo info, int index) {
 /// Index of the chapter numbered [text] ("1053", "12.5", "ch 7"), by the
 /// same numbers [chapterLabel] shows. Null if no chapter has that number.
 int? findChapter(List<CbzInfo> chapters, String text) {
-  final n = double.tryParse(text.trim().replaceFirst(RegExp(r'^(?:ch(?:apter)?.?|c|#)s*', caseSensitive: false), ''));
+  final n = double.tryParse(text.trim().replaceFirst(RegExp(r'^(?:ch(?:apter)?\.?|c|#)\s*', caseSensitive: false), ''));
   if (n == null) return null;
   for (var i = 0; i < chapters.length; i++) {
     if ((chapterNumber(chapters[i]) ?? i + 1) == n) return i;

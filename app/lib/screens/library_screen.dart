@@ -126,6 +126,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _needsPermission = false;
     });
     if (!await ensureStorageAccess()) {
+      if (!mounted) return;
       setState(() {
         _loading = false;
         _needsPermission = true;
@@ -142,9 +143,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
           await widget.store.setSeenChapters(s.path, s.chapterPaths.length);
         }
       }
-      setState(() => _series = series);
+      if (mounted) setState(() => _series = series);
     } catch (e) {
-      setState(() => _error = e.toString());
+      if (mounted) setState(() => _error = e.toString());
     } finally {
       if (mounted) setState(() => _loading = false);
     }

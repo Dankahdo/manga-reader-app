@@ -21,8 +21,9 @@ class _ArcsScreenState extends State<ArcsScreen> {
 
   List<CbzInfo> get _chapters => widget.chapters;
 
+  /// Also called from a snack bar's Undo, which can outlive this screen.
   Future<void> _save(List<Arc> arcs) async {
-    setState(() => _arcs = arcs);
+    if (mounted) setState(() => _arcs = arcs);
     await widget.store.setArcs(widget.series.path, arcs);
   }
 
@@ -87,7 +88,11 @@ class _ArcsScreenState extends State<ArcsScreen> {
         content: Text('Deleted ${arc.name}'),
         action: SnackBarAction(
           label: 'Undo',
-          onPressed: () => _save([..._arcs]..insert(index.clamp(0, _arcs.length), arc)),
+          onPressed: () {
+            // Read again: the screen may be closed and its list out of date.
+            final now = widget.store.arcs(widget.series.path);
+            _save([...now]..insert(index.clamp(0, now.length), arc));
+          },
         ),
       ));
   }

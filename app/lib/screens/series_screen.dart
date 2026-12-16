@@ -65,10 +65,9 @@ class _SeriesScreenState extends State<SeriesScreen> {
       if (!mounted) return;
       setState(() => _chapters = c);
       if (widget.resume) {
-        final i = _lastIndex(c);
-        if (i >= 0 && c[i].pages.isNotEmpty) {
+        if (_resumePoint(c) case (final i, final page) when c[i].pages.isNotEmpty) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _open(i, page: _store.savedPage(c[i].key) ?? 0);
+            if (mounted) _open(i, page: page);
           });
         }
       }
@@ -85,6 +84,21 @@ class _SeriesScreenState extends State<SeriesScreen> {
   int _lastIndex(List<CbzInfo> chapters) {
     final last = _store.lastChapter(_seriesPath);
     return last == null ? -1 : chapters.indexWhere((c) => c.key == last);
+  }
+
+  /// Where Continue picks up: the last chapter opened, at its saved page, or
+  /// the start of the next one once that chapter was read to the end (rather
+  /// than its last page again). Null if nothing was read yet.
+  (int, int)? _resumePoint(List<CbzInfo> chapters) {
+    final i = _lastIndex(chapters);
+    if (i < 0) return null;
+    final next = i + 1;
+    if (next < chapters.length &&
+        chapters[next].pages.isNotEmpty &&
+        _store.isFinished(chapters[i].key, series: _seriesPath)) {
+      return (next, 0);
+    }
+    return (i, _store.savedPage(chapters[i].key) ?? 0);
   }
 
   Future<void> _open(int index, {int? page}) async {
@@ -299,8 +313,10 @@ class _SeriesScreenState extends State<SeriesScreen> {
           : FloatingActionButton.extended(
               icon: const Icon(Icons.play_arrow),
               label: Text(lastIndex >= 0 ? 'Continue' : 'Start reading'),
-              onPressed: () =>
-                  lastIndex >= 0 ? _open(lastIndex, page: _store.savedPage(chapters[lastIndex].key) ?? 0) : _open(0),
+              onPressed: () => switch (_resumePoint(chapters)) {
+                (final i, final page) => _open(i, page: page),
+                null => _open(0),
+              },
             ),
       body: Seaside(
         child: chapters == null

@@ -32,18 +32,23 @@ Future<String?> runAutoBackup(AppStore store, {bool force = false, DateTime? now
 
   final text = encodeBackup(values, store.libraryPath);
   await Directory(dir).create(recursive: true);
-  final target = p.join(dir, autoBackupFile);
-  // Write next to it, then swap in, so a sync client never picks up half a file.
-  final temp = File('$target.tmp');
-  await temp.writeAsString(text, flush: true);
-  await temp.rename(target);
   final day = '${now.year}-${_two(now.month)}-${_two(now.day)}';
-  await File(p.join(dir, 'manga-reader-backup-$day.json')).writeAsString(text, flush: true);
+  final target = p.join(dir, autoBackupFile);
+  await _writeAtomically(target, text);
+  await _writeAtomically(p.join(dir, 'manga-reader-backup-$day.json'), text);
   await _prune(dir);
 
   _lastWritten = fingerprint;
   await store.setLastAutoBackup(now.millisecondsSinceEpoch);
   return target;
+}
+
+/// Writes next to [path], then swaps it in, so a sync client never picks up
+/// half a file.
+Future<void> _writeAtomically(String path, String text) async {
+  final temp = File('$path.tmp');
+  await temp.writeAsString(text, flush: true);
+  await temp.rename(path);
 }
 
 String _two(int n) => n.toString().padLeft(2, '0');

@@ -127,6 +127,7 @@ class _NewChaptersDialogState extends State<_NewChaptersDialog> {
     _job = events.listen(
       (e) {
         if (!mounted) return;
+        if (e is RipperError) return _fail(e.message);
         setState(() {
           switch (e) {
             case RipperChapterStarted(:final index, :final total):
@@ -141,9 +142,7 @@ class _NewChaptersDialogState extends State<_NewChaptersDialog> {
               _failed = failed;
               if (!p.equals(p.normalize(folder), p.normalize(widget.series.path))) _otherFolder = folder;
               _stage = _Stage.done;
-            case RipperError(:final message):
-              _fail(message);
-            case RipperLog():
+            case RipperError() || RipperLog():
               break;
           }
         });

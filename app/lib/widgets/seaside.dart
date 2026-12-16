@@ -67,6 +67,8 @@ class Seaside extends StatelessWidget {
                       padding: EdgeInsets.fromLTRB(width < w ? 2 : 0, 2, width < w ? 2 : 0, 0),
                       child: Image.asset(
                         asset,
+                        // Decoded only as large as it is shown: in full it takes 6 MB.
+                        cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round().clamp(1, 1400),
                         fit: BoxFit.cover,
                         // At dusk its white becomes moonlit water.
                         color: dusk ? const Color(0xFF49676C) : page,
